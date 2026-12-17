@@ -14,7 +14,7 @@
 
 - Correct the diagnostic code to use Subtitle Edit 5.4.0's actual `SpeechToTextCheck.HeardWord` properties: `Word`, `StartSeconds`, and `EndSeconds`. The previous `Start` / `End` references prevented the standalone project from compiling.
 - This is a compile-compatibility correction; it does not change the alignment algorithm, speech-evidence thresholds, or v0.2.10's default-off final 100 ms advance.
-- **Validation boundary:** the source correction is committed, but a complete Mac ARM64 Publish and all 45 packaged self-tests are still required before accepting v0.2.11.
+- **Mac acceptance:** v0.2.11 was published on the user's Apple Silicon Mac and passed all 45/45 packaged self-tests before installation. Runtime launch and a fresh real-episode A/B check remain separate acceptance steps.
 
 
 This is a companion utility, not a replacement implementation of Subtitle Edit's alignment algorithms. It reuses the upstream `RoughSync`, `SubtitleRetimer`, and `SpeechToTextCheck` pipeline and adds folder scanning, conservative media matching, batch orchestration, transcript caching, checkpoint-style reruns, logging, quality flags, and protected output handling.
@@ -104,7 +104,7 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - **Safe overwrite:** existing generated outputs are skipped by default. `--overwrite` makes timestamped backups before replacing generated output/report files. Original source subtitles and videos are never modified.
 - **Review-oriented reports:** per-episode JSON records proposed and applied cue times, speech match ratios, reading speed, alignment statuses, quality flags, model/cache information, audio selection, and elapsed times. A self-contained offline HTML review page lets you filter flagged cues, search subtitle text/reasons, and compare original, proposed, and applied timestamps. Out-of-order source cues are blocked before alignment because the upstream retimer requires chronological input. Human-review cues are flagged rather than silently forced into place.
 - **Live progress and logs:** Parakeet output and Canary batch progress are streamed to the terminal and saved under `_SubtitleSync/Logs/`. The batch report is written before model work and refreshed after each episode, so it remains a useful checkpoint if a run is canceled.
-- **Build gate:** the Mac build script runs all 40 packaged self-tests before installing the selected version; v0.2.4 installs separately and does not overwrite v0.2.1 or v0.2.3.
+- **Build gate:** the Mac build script runs all 46 packaged self-tests before installing v0.2.12; each version uses its own cache, workspace, and installation directory.
 
 ## Alignment pipeline
 
@@ -229,7 +229,7 @@ The report can mark cues for review because of upstream unconfirmed/disputed sta
 
 ## Validation status
 
-The 46 packaged self-tests cover conservative subtitle suffix parsing, SxxEyy episode-key normalization and one-to-one pairing across different basenames, common subtitle folders, preference for standard English sidecars, ambiguous subtitle/audio matching, unknown language tags, regional English audio, explicit non-English audio tags, positive/negative audio/video offset calculation and FFprobe value parsing, positive/negative audio timeline correction, extreme-offset refusal, frame-mode snapping after global advance, global-advance overlap reconciliation, and natural ordering. Static checks and ZIP integrity can be run in this environment. This review environment does not have the .NET SDK, so this package has **not** been compiled here or end-to-end tested against a real episode/model set. The positive- and negative-offset FFmpeg filters were exercised on synthetic MKV samples; those tests verify media-timeline handling, not the complete .NET alignment pipeline. The build script will compile and run its self-test on your Mac; a real one-episode A/B comparison with Subtitle Edit GUI is still required before treating the timing quality as accepted.
+The 46 packaged self-tests cover conservative subtitle suffix parsing, SxxEyy episode-key normalization and one-to-one pairing across different basenames, common subtitle folders, preference for standard English sidecars, ambiguous subtitle/audio matching, unknown language tags, regional English audio, explicit non-English audio tags, positive/negative audio/video offset calculation and FFprobe value parsing, positive/negative audio timeline correction, extreme-offset refusal, frame-mode snapping after global advance, global-advance overlap reconciliation, batch summary status classification, and natural ordering. The v0.2.11 build was successfully published on the user's Mac and passed 45/45 tests. v0.2.12 adds the final batch summary and requires a fresh Mac ARM64 Publish plus 46/46 tests; this review environment does not have the .NET SDK and cannot run that publish. A real one-episode A/B comparison with Subtitle Edit GUI is still required before treating v0.2.12 timing quality as accepted.
 
 ## Upstream and license
 
