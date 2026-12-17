@@ -1,11 +1,19 @@
 # Changelog
 
+## v0.2.7
+
+- The v0.2.6 real Mac build still failed with Avalonia `AVLN2000` after replacing the workspace Styles.axaml contents. Stop modifying the file payload; exclude the desktop-only XAML item from Avalonia compilation instead.
+- Create a workspace-local copy of upstream `src/ui/UI.csproj` and add `<AvaloniaXaml Remove="Styles.axaml" />`. The headless CLI references Subtitle Edit's timing classes but never invokes the desktop app's `ConfigureApplication()`, which is the only upstream code path that loads this app-level style override.
+- Keep upstream `UI.csproj`, `Styles.axaml`, the source cache, and all alignment/timing source files unchanged. Preserve the isolated `obj/` / `bin/` build outputs.
+- Reuse source caches from v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1; install separately to `~/Applications/SubtitleSyncCenter-v0.2.7/`.
+- Mac ARM64 Publish and all 40 packaged self-tests remain unverified until the new build is run on the Mac.
+
 ## v0.2.6
 
-- Replace only the workspace copy of `src/ui/Styles.axaml` with a minimal valid Avalonia `Styles` resource for the headless CLI build. The source file is first validated as UTF-8, well-formed XML, and the expected root; the reusable source cache is not modified.
+- The Mac ARM64 build still failed with `AVLN2000` after the workspace copy was replaced with a minimal valid Avalonia `Styles` resource. This content-substitution approach is superseded by v0.2.7's project-level XAML item exclusion.
 - Rationale: v0.2.5's real Mac build still failed with AVLN2000 after BOM normalization. Upstream loads `Styles.axaml` only when the desktop Avalonia application starts; this console CLI does not start that application and does not use its app-level visual styles.
 - Preserve the original Subtitle Edit timing/alignment source, isolated `obj/` / `bin/` outputs, and all 40 self-tests as the pre-install gate.
-- Correct the program's internal version string to 0.2.6. Mac ARM64 Publish and 40/40 tests remain unverified until run on the user's Mac.
+- Corrected the program's internal version string to 0.2.6. The real Mac ARM64 run rejected this build; 40/40 tests were not reached.
 
 ## v0.2.5
 
