@@ -4,6 +4,7 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$HOME/.dotnet:$PATH"
 BIN="$APP_DIR/SubtitleSyncCenter"
+INSTALLED_APP_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.11"
 
 pause_and_exit() {
   local code="$1"
@@ -41,7 +42,16 @@ find_first_model() {
 }
 
 if [ ! -x "$BIN" ]; then
-  echo "SubtitleSyncCenter executable not found. Run build.command first."
+  INSTALLED_BIN="$INSTALLED_APP_DIR/SubtitleSyncCenter"
+  INSTALLED_RUN="$INSTALLED_APP_DIR/run.command"
+  if [ -x "$INSTALLED_BIN" ] && [ -x "$INSTALLED_RUN" ]; then
+    echo "Source-project launcher detected. Handing off to the installed v0.2.11 application..."
+    exec "$INSTALLED_RUN" "$@"
+  fi
+
+  echo "SubtitleSyncCenter executable was not found beside this launcher."
+  echo "Installed v0.2.11 was not found at: $INSTALLED_APP_DIR"
+  echo "Run build.command from the project folder first."
   pause_and_exit 1
 fi
 
