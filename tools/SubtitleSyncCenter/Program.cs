@@ -13,7 +13,7 @@ namespace SubtitleSyncCenter;
 
 internal static class Program
 {
-    private const string Version = "0.2.10";
+    private const string Version = "0.2.11";
     private const string UpstreamVersion = "5.4.0";
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -774,8 +774,8 @@ internal static class Program
                 RoughSync.Merge(originalLines, syncedLines, results);
 
             var diagnosticSpeechWords = speech.Words
-                .OrderBy(word => word.Start)
-                .ThenBy(word => word.End)
+                .OrderBy(word => word.StartSeconds)
+                .ThenBy(word => word.EndSeconds)
                 .ToArray();
             var normalizedSpeechMatchRatios = new double?[results.Length];
             var nearestSpeechDistances = new double?[results.Length];
@@ -1545,7 +1545,7 @@ internal static class Program
         var windowStart = Math.Max(0, proposedStart - SpeechMatchContextSeconds);
         var windowEnd = proposedEnd + SpeechMatchContextSeconds;
         var transcriptTokens = words
-            .Where(word => word.End >= windowStart && word.Start <= windowEnd)
+            .Where(word => word.EndSeconds >= windowStart && word.StartSeconds <= windowEnd)
             .Select(word => NormalizeSpeechToken(word.Word))
             .Where(token => token.Length > 0)
             .ToArray();
@@ -1569,7 +1569,7 @@ internal static class Program
         while (low < high)
         {
             var middle = low + (high - low) / 2;
-            if (words[middle].End < cueStart)
+            if (words[middle].EndSeconds < cueStart)
                 low = middle + 1;
             else
                 high = middle;
@@ -1579,12 +1579,12 @@ internal static class Program
         if (low < words.Count)
         {
             var next = words[low];
-            nearest = next.Start <= cueEnd ? 0 : Math.Max(0, next.Start - cueEnd);
+            nearest = next.StartSeconds <= cueEnd ? 0 : Math.Max(0, next.StartSeconds - cueEnd);
         }
         if (low > 0)
         {
             var previous = words[low - 1];
-            nearest = Math.Min(nearest, Math.Max(0, cueStart - previous.End));
+            nearest = Math.Min(nearest, Math.Max(0, cueStart - previous.EndSeconds));
         }
 
         return double.IsFinite(nearest) ? nearest : null;
