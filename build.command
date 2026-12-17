@@ -3,17 +3,18 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.dotnet:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$PATH"
-BUILD_ROOT="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.4"
+BUILD_ROOT="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.5"
 SOURCE_CACHE_DIR="$BUILD_ROOT/source-cache/SubtitleEdit-5.4.0"
+PREVIOUS_V0_2_4_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.4/source-cache/SubtitleEdit-5.4.0"
 PREVIOUS_V0_2_3_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.3/source-cache/SubtitleEdit-5.4.0"
 PREVIOUS_V0_2_1_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.1/SubtitleEdit-5.4.0"
 BUILD_SOURCE_DIR="$BUILD_ROOT/build-work/SubtitleEdit-5.4.0"
 ARCHIVE="$BUILD_ROOT/subtitleedit-v5.4.0.tar.gz"
-OUTPUT_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.4"
-STAGE_DIR="$HOME/Applications/.SubtitleSyncCenter-v0.2.4-stage-$$"
+OUTPUT_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.5"
+STAGE_DIR="$HOME/Applications/.SubtitleSyncCenter-v0.2.5-stage-$$"
 
-printf '\nSubtitle Sync Center v0.2.4 | macOS Apple Silicon\n'
-printf 'This build isolates all upstream MSBuild intermediates from previous source caches.\n\n'
+printf '\nSubtitle Sync Center v0.2.5 | macOS Apple Silicon\n'
+printf 'This build isolates upstream MSBuild outputs and normalizes the Avalonia XAML input.\n\n'
 
 if [ "$(uname -m)" != "arm64" ]; then
   echo "This package targets native Apple Silicon (arm64). Open Terminal natively, not through Rosetta."
@@ -50,7 +51,7 @@ if ! dotnet --list-sdks | grep -q '^10\.'; then
 fi
 
 if [ ! -f "$SOURCE_CACHE_DIR/src/ui/UI.csproj" ]; then
-  for CANDIDATE_SOURCE_DIR in "$PREVIOUS_V0_2_3_SOURCE_DIR" "$PREVIOUS_V0_2_1_SOURCE_DIR"; do
+  for CANDIDATE_SOURCE_DIR in "$PREVIOUS_V0_2_4_SOURCE_DIR" "$PREVIOUS_V0_2_3_SOURCE_DIR" "$PREVIOUS_V0_2_1_SOURCE_DIR"; do
     if [ -f "$CANDIDATE_SOURCE_DIR/src/ui/UI.csproj" ]; then
       SOURCE_CACHE_DIR="$CANDIDATE_SOURCE_DIR"
       echo "Reusing the already downloaded Subtitle Edit v5.4.0 source from an earlier build cache (read-only source tree)..."
@@ -80,7 +81,7 @@ fi
 # Build in a version-specific overlay. Keep the upstream source cache read-only:
 # mirror the src directory structure locally, symlink individual source/resource files,
 # and deliberately omit every upstream bin/obj directory. MSBuild must create its own
-# reference assemblies and intermediate outputs inside this v0.2.4 workspace. This avoids
+# reference assemblies and intermediate outputs inside this v0.2.5 workspace. This avoids
 # the v0.2.3 CS0006 failure caused by reusing intermediate-output paths through a src symlink.
 # The user's v0.2.1/v0.2.3 source caches and installed applications are never cleaned or replaced.
 rm -rf "$BUILD_SOURCE_DIR"
@@ -115,6 +116,40 @@ done
   [ -n "$RELATIVE_PATH" ] || continue
   ln -s "$SOURCE_CACHE_DIR/src/$RELATIVE_PATH" "$BUILD_SOURCE_DIR/src/$RELATIVE_PATH"
 done
+# Avalonia reports AVLN2000 ("Data at the root level is invalid", line 1 position 1)
+# for the pinned v5.4.0 Styles.axaml when its UTF-8 BOM is passed through this overlay.
+# Normalize only a workspace-local copy; never write to the reusable upstream source cache.
+STYLES_FILE="$BUILD_SOURCE_DIR/src/ui/Styles.axaml"
+STYLES_TEMP="$BUILD_SOURCE_DIR/src/ui/.Styles.axaml.utf8-$"
+if [ ! -f "$STYLES_FILE" ]; then
+  echo "Missing pinned Avalonia styles file: $STYLES_FILE"
+  exit 1
+fi
+python3 - "$STYLES_FILE" "$STYLES_TEMP" <<'PY'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1])
+target = Path(sys.argv[2])
+data = source.read_bytes()
+
+if data.startswith(bytes((0xEF, 0xBB, 0xBF))):
+    data = data[3:]
+
+try:
+    text = data.decode("utf-8")
+except UnicodeDecodeError as exc:
+    raise SystemExit(f"Styles.axaml is not valid UTF-8: {exc}")
+
+if not text.lstrip().startswith("<Styles"):
+    raise SystemExit("Styles.axaml does not begin with the expected <Styles> root element.")
+
+target.write_bytes(data)
+PY
+# Remove only the workspace symlink, then install its BOM-free local copy.
+rm -f "$STYLES_FILE"
+mv "$STYLES_TEMP" "$STYLES_FILE"
+
 
 # These are the projects in the build reference chain: UI -> LibUiLogic -> LibSE.
 # Explicitly create local intermediate/output folders and fail before MSBuild if any

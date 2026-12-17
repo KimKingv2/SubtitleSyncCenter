@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.5
+
+- Normalize the UTF-8 BOM from Subtitle Edit v5.4.0 `src/ui/Styles.axaml` in a workspace-local copy before Avalonia compilation; validate UTF-8 and the `<Styles>` root, and leave the reusable source-cache file unchanged.
+- Reuse the existing source cache from v0.2.4, v0.2.3, or v0.2.1 while retaining v0.2.4's real src-directory and local obj/bin isolation.
+- Mac ARM64 Publish and 40/40 packaged self-tests remain required for acceptance.
+
+
+
 ## v0.2.4
 
 - Rebuilt the upstream Subtitle Edit `src/` overlay as real workspace directories with individual source/resource file symlinks, excluding all cached `bin/` and `obj/` folders.
