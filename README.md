@@ -1,6 +1,13 @@
-# Subtitle Sync Center v0.2.10
+# Subtitle Sync Center v0.2.11
 
 **English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.4.0.
+
+## v0.2.11 HeardWord API compatibility fix
+
+- Correct the diagnostic code to use Subtitle Edit 5.4.0's actual `SpeechToTextCheck.HeardWord` properties: `Word`, `StartSeconds`, and `EndSeconds`. The previous `Start` / `End` references prevented the standalone project from compiling.
+- This is a compile-compatibility correction; it does not change the alignment algorithm, speech-evidence thresholds, or v0.2.10's default-off final 100 ms advance.
+- **Validation boundary:** the source correction is committed, but a complete Mac ARM64 Publish and all 45 packaged self-tests are still required before accepting v0.2.11.
+
 
 This is a companion utility, not a replacement implementation of Subtitle Edit's alignment algorithms. It reuses the upstream `RoughSync`, `SubtitleRetimer`, and `SpeechToTextCheck` pipeline and adds folder scanning, conservative media matching, batch orchestration, transcript caching, checkpoint-style reruns, logging, quality flags, and protected output handling.
 
@@ -133,8 +140,8 @@ The v0.1 Canary model download alone is not enough: Parakeet is the independent 
 1. Unzip this package.
 2. Double-click `build.command`.
 3. Accept the per-user .NET 10 SDK installation if needed.
-4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.9, v0.2.8, v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 45 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.10/`.
-5. Double-click the generated `run.command` in that folder. v0.2.10 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.10/`; it does not overwrite them.
+4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.10, v0.2.9, v0.2.8, v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 45 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.11/`.
+5. Double-click the generated `run.command` in that folder. v0.2.11 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.11/`; it does not overwrite them.
 6. Choose the media folder. Review the match and audio-track preview.
 7. Choose all matched episodes or a single episode; then choose how existing generated files and transcript cache should be handled.
 8. Select CrispASR, Parakeet and Canary files when they are not auto-detected.
