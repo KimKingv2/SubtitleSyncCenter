@@ -2,6 +2,7 @@
 
 ## v0.2.11
 
+- Allow the repository/project-root `run.command` to detect the installed `~/Applications/SubtitleSyncCenter-v0.2.11/` package and hand off to its launcher. The installed app's own launcher still runs its adjacent executable directly; no rebuild is required to use this updated source-tree entry point.
 - Fix all diagnostic accesses to Subtitle Edit 5.4.0 `SpeechToTextCheck.HeardWord` timestamps, using `StartSeconds` and `EndSeconds` instead of nonexistent `Start` and `End` members.
 - Isolate the corrected build workspace and installation directory as v0.2.11; reuse the verified v0.2.10 Subtitle Edit source cache when available.
 - Retain the 45 self-test gate. Mac ARM64 Publish and 45/45 self-tests must pass before this release is accepted.
