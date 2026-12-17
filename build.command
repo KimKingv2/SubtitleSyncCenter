@@ -12,7 +12,7 @@ PREVIOUS_V0_2_1_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.1
 BUILD_SOURCE_DIR="$BUILD_ROOT/build-work/SubtitleEdit-5.4.0"
 ARCHIVE="$BUILD_ROOT/subtitleedit-v5.4.0.tar.gz"
 OUTPUT_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.6"
-STAGE_DIR="$HOME/Applications/.SubtitleSyncCenter-v0.2.6-stage-$"
+STAGE_DIR=""
 
 printf '\nSubtitle Sync Center v0.2.6 | macOS Apple Silicon\n'
 printf 'This headless build isolates upstream MSBuild outputs and substitutes the unused GUI styles resource.\n\n'
@@ -24,7 +24,8 @@ if [ "$(uname -m)" != "arm64" ]; then
 fi
 
 mkdir -p "$BUILD_ROOT/source-cache" "$BUILD_ROOT/build-work" "$HOME/Applications"
-cleanup() { rm -rf "$STAGE_DIR"; }
+STAGE_DIR="$(mktemp -d "$HOME/Applications/.SubtitleSyncCenter-v0.2.6-stage.XXXXXX")"
+cleanup() { if [ -n "$STAGE_DIR" ]; then rm -rf "$STAGE_DIR"; fi; }
 trap cleanup EXIT
 
 if ! command -v dotnet >/dev/null 2>&1 || ! dotnet --list-sdks 2>/dev/null | grep -q '^10\.'; then
@@ -207,8 +208,7 @@ mkdir -p "$BUILD_SOURCE_DIR/tools"
 cp -R "$SCRIPT_DIR/tools/SubtitleSyncCenter" "$BUILD_SOURCE_DIR/tools/"
 
 printf '\nPublishing the standalone macOS ARM64 executable...\n'
-rm -rf "$STAGE_DIR"
-mkdir -p "$STAGE_DIR"
+# STAGE_DIR was created uniquely with mktemp near the start of this build.
 dotnet publish "$BUILD_SOURCE_DIR/tools/SubtitleSyncCenter/SubtitleSyncCenter.csproj" \
   --configuration Release \
   --runtime osx-arm64 \
