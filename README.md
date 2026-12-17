@@ -1,6 +1,14 @@
-# Subtitle Sync Center v0.2.11
+# Subtitle Sync Center v0.2.12
 
 **English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.4.0.
+
+## v0.2.12 End-of-batch result summary
+
+- Print a final episode summary with successful episodes, completed-but-needing-review episodes, failed episodes, skipped existing outputs, preflight-blocked episodes, episodes excluded by the batch limit, cancellations, and pending episodes.
+- Separate episode-level failures from cue-level alignment failures. Also show total subtitle cues, changed cues, review cues, and failed alignment cues.
+- Show the same partial summary if the user cancels during a batch, preserving the distinction between cancelled and not-yet-started episodes.
+- Add a regression test for the summary status classification. The packaged self-test gate is now 46 tests.
+
 
 ## v0.2.11 HeardWord API compatibility fix
 
@@ -137,13 +145,13 @@ The v0.1 Canary model download alone is not enough: Parakeet is the independent 
 
 ## Build and launch
 
-When using the GitHub project folder directly, you can double-click its top-level `run.command`: if v0.2.11 is already installed, it automatically hands off to `~/Applications/SubtitleSyncCenter-v0.2.11/run.command`. If the installed app is missing, run the project's `build.command` first.
+When using the GitHub project folder directly, you can double-click its top-level `run.command`: if v0.2.12 is already installed, it automatically hands off to `~/Applications/SubtitleSyncCenter-v0.2.12/run.command`. If the installed app is missing, run the project's `build.command` first.
 
 1. Unzip this package.
 2. Double-click `build.command`.
 3. Accept the per-user .NET 10 SDK installation if needed.
-4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.10, v0.2.9, v0.2.8, v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 45 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.11/`.
-5. Double-click the generated `run.command` in that folder. v0.2.11 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.11/`; it does not overwrite them.
+4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.11, v0.2.10, v0.2.9, v0.2.8, v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 46 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.12/`.
+5. Double-click the generated `run.command` in that folder. v0.2.12 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.12/`; it does not overwrite them.
 6. Choose the media folder. Review the match and audio-track preview.
 7. Choose all matched episodes or a single episode; then choose how existing generated files and transcript cache should be handled.
 8. Select CrispASR, Parakeet and Canary files when they are not auto-detected.
@@ -221,7 +229,7 @@ The report can mark cues for review because of upstream unconfirmed/disputed sta
 
 ## Validation status
 
-The 40 packaged self-tests cover conservative subtitle suffix parsing, SxxEyy episode-key normalization and one-to-one pairing across different basenames, common subtitle folders, preference for standard English sidecars, ambiguous subtitle/audio matching, unknown language tags, regional English audio, explicit non-English audio tags, positive/negative audio/video offset calculation and FFprobe value parsing, positive/negative audio timeline correction, extreme-offset refusal, frame-mode snapping after global advance, global-advance overlap reconciliation, and natural ordering. Static checks and ZIP integrity can be run in this environment. This review environment does not have the .NET SDK, so this package has **not** been compiled here or end-to-end tested against a real episode/model set. The positive- and negative-offset FFmpeg filters were exercised on synthetic MKV samples; those tests verify media-timeline handling, not the complete .NET alignment pipeline. The build script will compile and run its self-test on your Mac; a real one-episode A/B comparison with Subtitle Edit GUI is still required before treating the timing quality as accepted.
+The 46 packaged self-tests cover conservative subtitle suffix parsing, SxxEyy episode-key normalization and one-to-one pairing across different basenames, common subtitle folders, preference for standard English sidecars, ambiguous subtitle/audio matching, unknown language tags, regional English audio, explicit non-English audio tags, positive/negative audio/video offset calculation and FFprobe value parsing, positive/negative audio timeline correction, extreme-offset refusal, frame-mode snapping after global advance, global-advance overlap reconciliation, and natural ordering. Static checks and ZIP integrity can be run in this environment. This review environment does not have the .NET SDK, so this package has **not** been compiled here or end-to-end tested against a real episode/model set. The positive- and negative-offset FFmpeg filters were exercised on synthetic MKV samples; those tests verify media-timeline handling, not the complete .NET alignment pipeline. The build script will compile and run its self-test on your Mac; a real one-episode A/B comparison with Subtitle Edit GUI is still required before treating the timing quality as accepted.
 
 ## Upstream and license
 
