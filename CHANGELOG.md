@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.11
+
+- Fix all diagnostic accesses to Subtitle Edit 5.4.0 `SpeechToTextCheck.HeardWord` timestamps, using `StartSeconds` and `EndSeconds` instead of nonexistent `Start` and `End` members.
+- Isolate the corrected build workspace and installation directory as v0.2.11; reuse the verified v0.2.10 Subtitle Edit source cache when available.
+- Retain the 45 self-test gate. Mac ARM64 Publish and 45/45 self-tests must pass before this release is accepted.
+
+
 ## v0.2.10
 
 - Replace the unconditional final 100 ms advance with an explicit launcher choice after the normal alignment settings. The safe default is disabled (0 ms); the user may opt into a 100 ms global advance when playback demonstrates a consistent late offset.
