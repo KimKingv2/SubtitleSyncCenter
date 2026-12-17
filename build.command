@@ -3,19 +3,20 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.dotnet:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$PATH"
-BUILD_ROOT="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.6"
+BUILD_ROOT="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.7"
 SOURCE_CACHE_DIR="$BUILD_ROOT/source-cache/SubtitleEdit-5.4.0"
+PREVIOUS_V0_2_6_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.6/source-cache/SubtitleEdit-5.4.0"
 PREVIOUS_V0_2_5_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.5/source-cache/SubtitleEdit-5.4.0"
 PREVIOUS_V0_2_4_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.4/source-cache/SubtitleEdit-5.4.0"
 PREVIOUS_V0_2_3_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.3/source-cache/SubtitleEdit-5.4.0"
 PREVIOUS_V0_2_1_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.1/SubtitleEdit-5.4.0"
 BUILD_SOURCE_DIR="$BUILD_ROOT/build-work/SubtitleEdit-5.4.0"
 ARCHIVE="$BUILD_ROOT/subtitleedit-v5.4.0.tar.gz"
-OUTPUT_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.6"
+OUTPUT_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.7"
 STAGE_DIR=""
 
-printf '\nSubtitle Sync Center v0.2.6 | macOS Apple Silicon\n'
-printf 'This headless build isolates upstream MSBuild outputs and substitutes the unused GUI styles resource.\n\n'
+printf '\nSubtitle Sync Center v0.2.7 | macOS Apple Silicon\n'
+printf 'This headless build excludes the unused desktop Styles.axaml from Avalonia XAML compilation.\n\n'
 
 if [ "$(uname -m)" != "arm64" ]; then
   echo "This package targets native Apple Silicon (arm64). Open Terminal natively, not through Rosetta."
@@ -24,7 +25,7 @@ if [ "$(uname -m)" != "arm64" ]; then
 fi
 
 mkdir -p "$BUILD_ROOT/source-cache" "$BUILD_ROOT/build-work" "$HOME/Applications"
-STAGE_DIR="$(mktemp -d "$HOME/Applications/.SubtitleSyncCenter-v0.2.6-stage.XXXXXX")"
+STAGE_DIR="$(mktemp -d "$HOME/Applications/.SubtitleSyncCenter-v0.2.7-stage.XXXXXX")"
 cleanup() { if [ -n "$STAGE_DIR" ]; then rm -rf "$STAGE_DIR"; fi; }
 trap cleanup EXIT
 
@@ -53,7 +54,7 @@ if ! dotnet --list-sdks | grep -q '^10\.'; then
 fi
 
 if [ ! -f "$SOURCE_CACHE_DIR/src/ui/UI.csproj" ]; then
-  for CANDIDATE_SOURCE_DIR in "$PREVIOUS_V0_2_5_SOURCE_DIR" "$PREVIOUS_V0_2_4_SOURCE_DIR" "$PREVIOUS_V0_2_3_SOURCE_DIR" "$PREVIOUS_V0_2_1_SOURCE_DIR"; do
+  for CANDIDATE_SOURCE_DIR in "$PREVIOUS_V0_2_6_SOURCE_DIR" "$PREVIOUS_V0_2_5_SOURCE_DIR" "$PREVIOUS_V0_2_4_SOURCE_DIR" "$PREVIOUS_V0_2_3_SOURCE_DIR" "$PREVIOUS_V0_2_1_SOURCE_DIR"; do
     if [ -f "$CANDIDATE_SOURCE_DIR/src/ui/UI.csproj" ]; then
       SOURCE_CACHE_DIR="$CANDIDATE_SOURCE_DIR"
       echo "Reusing the already downloaded Subtitle Edit v5.4.0 source from an earlier build cache (read-only source tree)..."
@@ -83,7 +84,7 @@ fi
 # Build in a version-specific overlay. Keep the upstream source cache read-only:
 # mirror the src directory structure locally, symlink individual source/resource files,
 # and deliberately omit every upstream bin/obj directory. MSBuild must create its own
-# reference assemblies and intermediate outputs inside this v0.2.6 workspace. This avoids
+# reference assemblies and intermediate outputs inside this v0.2.7 workspace. This avoids
 # the v0.2.3 CS0006 failure caused by reusing intermediate-output paths through a src symlink.
 # The user's v0.2.1/v0.2.3 source caches and installed applications are never cleaned or replaced.
 rm -rf "$BUILD_SOURCE_DIR"
@@ -118,69 +119,76 @@ done
   [ -n "$RELATIVE_PATH" ] || continue
   ln -s "$SOURCE_CACHE_DIR/src/$RELATIVE_PATH" "$BUILD_SOURCE_DIR/src/$RELATIVE_PATH"
 done
-# This companion is a headless CLI. It references the upstream UI assembly to reuse
-# Subtitle Edit's actual timing/alignment classes, but it never starts the upstream
-# Avalonia desktop application. The latter loads Styles.axaml only from its own UI
-# Program.Main as an app-level visual style override. Keep the resource path present
-# for compilation, but replace only the workspace copy with an empty valid Styles root.
-# This avoids compiling unused desktop styling and never modifies the reusable source cache.
-STYLES_FILE="$BUILD_SOURCE_DIR/src/ui/Styles.axaml"
-STYLES_TEMP="$BUILD_SOURCE_DIR/src/ui/.Styles.axaml.headless-$$"
-if [ ! -f "$STYLES_FILE" ]; then
-  echo "Missing pinned Avalonia styles file: $STYLES_FILE"
+# Subtitle Sync Center is a headless CLI. It references the upstream UI assembly
+# for Subtitle Edit's timing classes, but never runs the desktop application's
+# ConfigureApplication() method. Styles.axaml is loaded only by that desktop app.
+# Exclude this one unused AvaloniaXaml item in a workspace-local UI.csproj copy.
+# Keep the upstream Styles.axaml and every other source/resource file unchanged.
+UI_CSPROJ_SOURCE="$SOURCE_CACHE_DIR/src/ui/UI.csproj"
+UI_CSPROJ="$BUILD_SOURCE_DIR/src/ui/UI.csproj"
+UI_CSPROJ_TEMP="$BUILD_SOURCE_DIR/src/ui/.UI.csproj.headless-$$"
+if [ ! -f "$UI_CSPROJ_SOURCE" ] || [ ! -f "$UI_CSPROJ" ]; then
+  echo "Missing pinned upstream UI.csproj in the source cache or build workspace."
   exit 1
 fi
-python3 - "$STYLES_FILE" "$STYLES_TEMP" <<'PY'
+python3 - "$UI_CSPROJ_SOURCE" "$UI_CSPROJ_TEMP" <<'PY'
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
 source = Path(sys.argv[1])
 target = Path(sys.argv[2])
-data = source.read_bytes()
+raw = source.read_bytes()
 
 try:
-    source_text = data.decode("utf-8-sig")
+    project = raw.decode("utf-8-sig")
 except UnicodeDecodeError as exc:
-    raise SystemExit(f"Styles.axaml is not valid UTF-8: {exc}")
+    raise SystemExit(f"UI.csproj is not valid UTF-8: {exc}")
+
+needle = '<AvaloniaXaml Remove="Assets\\Themes\\**" />'
+if project.count(needle) != 1:
+    raise SystemExit(
+        "Could not uniquely locate the upstream AvaloniaXaml exclusion group in UI.csproj."
+    )
+
+exclusion = '<AvaloniaXaml Remove="Styles.axaml" />'
+if exclusion in project:
+    raise SystemExit("Unexpected pre-existing Styles.axaml exclusion in upstream UI.csproj.")
+
+project = project.replace(
+    needle,
+    needle + '\n\t  ' + exclusion,
+    1,
+)
 
 try:
-    root = ET.fromstring(source_text)
+    root = ET.fromstring(project)
 except ET.ParseError as exc:
-    raise SystemExit(f"Upstream Styles.axaml is not well-formed XML: {exc}")
+    raise SystemExit(f"Workspace UI.csproj would not be valid XML: {exc}")
 
-expected_root = "{https://github.com/avaloniaui}Styles"
-if root.tag != expected_root:
-    raise SystemExit(f"Unexpected Styles.axaml root element: {root.tag!r}")
+if root.tag != "Project" or project.count(exclusion) != 1:
+    raise SystemExit("Workspace UI.csproj failed the headless XAML exclusion check.")
 
-# The CLI never initializes Subtitle Edit's Avalonia desktop application, so none of
-# the app-level styles, selectors, templates, or visual resources are used at runtime.
-# Keep a minimal, valid Avalonia Styles resource at the same URI for build-time integrity.
-payload = b'<Styles xmlns="https://github.com/avaloniaui" />\n'
-ET.fromstring(payload)
-target.write_bytes(payload)
+target.write_bytes(project.encode("utf-8"))
 PY
-# Replace only the workspace symlink; the original source-cache file remains untouched.
-rm -f "$STYLES_FILE"
-mv "$STYLES_TEMP" "$STYLES_FILE"
-if [ -L "$STYLES_FILE" ]; then
-  echo "Headless Styles.axaml isolation failed: workspace file is still a symlink."
+
+# Replace only the workspace UI.csproj symlink with its patched local copy.
+rm -f "$UI_CSPROJ"
+mv "$UI_CSPROJ_TEMP" "$UI_CSPROJ"
+if [ -L "$UI_CSPROJ" ] || [ ! -f "$UI_CSPROJ" ]; then
+  echo "Headless UI.csproj isolation failed: workspace project file is not local."
   exit 1
 fi
-python3 - "$STYLES_FILE" <<'PY'
-from pathlib import Path
-import sys
-import xml.etree.ElementTree as ET
+if ! grep -Fq '<AvaloniaXaml Remove="Styles.axaml" />' "$UI_CSPROJ"; then
+  echo "Headless UI.csproj is missing the Styles.axaml AvaloniaXaml exclusion."
+  exit 1
+fi
+if ! cmp -s "$SOURCE_CACHE_DIR/src/ui/Styles.axaml" "$BUILD_SOURCE_DIR/src/ui/Styles.axaml"; then
+  echo "The build workspace Styles.axaml differs from the pinned source cache; refusing to continue."
+  exit 1
+fi
+printf 'Headless Avalonia project verified; Styles.axaml remains byte-identical and is excluded from XAML compilation.\n'
 
-path = Path(sys.argv[1])
-data = path.read_bytes()
-if data.startswith(bytes((0xEF, 0xBB, 0xBF))):
-    raise SystemExit("Workspace Styles.axaml unexpectedly contains a UTF-8 BOM.")
-root = ET.fromstring(data.decode("utf-8"))
-if root.tag != "{https://github.com/avaloniaui}Styles" or len(root):
-    raise SystemExit("Workspace Styles.axaml is not the expected minimal empty Styles resource.")
-PY
-printf 'Headless Avalonia resource verified; upstream GUI styles and source cache are unchanged.\n'
 
 # These are the projects in the build reference chain: UI -> LibUiLogic -> LibSE.
 # Explicitly create local intermediate/output folders and fail before MSBuild if any
