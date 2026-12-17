@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.4
+
+- Rebuilt the upstream Subtitle Edit `src/` overlay as real workspace directories with individual source/resource file symlinks, excluding all cached `bin/` and `obj/` folders.
+- Added pre-publish guards that verify `LibSE`, `LibUiLogic`, and `UI` each have local, non-symlink project, `obj/`, and `bin/` paths. This targets the v0.2.3 `LibUiLogic` CS0006 missing `LibSE` reference assembly failure.
+- Reuses a previously downloaded v5.4.0 source tree from the v0.2.3 or v0.2.1 cache without cleaning or writing into that cache; v0.2.4 cache, workspace, staging, and app paths are version-isolated.
+- Mac ARM64 Publish and 40/40 packaged self-tests remain required for acceptance; this source patch has not yet been executed on the user's Mac.
+
+
 ## v0.2.3
 
 - Fixed the `ParsedSubtitleCandidate` constructor call argument order that caused CS1503 errors in v0.2.2.

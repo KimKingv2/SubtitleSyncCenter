@@ -1,4 +1,4 @@
-# Subtitle Sync Center v0.2.3
+# Subtitle Sync Center v0.2.4
 
 **English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.4.0.
 
@@ -11,11 +11,20 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - **More accurate reports:** changed-cue counts are calculated after the upstream spacing settlement, and interrupted episodes receive a `cancelled` checkpoint status.
 - **Cache safety:** bumped the transcript cache schema and included the relative audio/video start offset in the cache key.
 
+## v0.2.4 build workspace isolation fix
+
+- Addresses the v0.2.3 Mac Publish failure where `LibSE` reported a successful build but `LibUiLogic` could not find `src/libse/obj/Release/net10.0/ref/libse.dll` (CS0006).
+- The previous overlay symlinked the entire upstream `src` directory, so MSBuild intermediates and reference assemblies were still shared with the older source cache. v0.2.4 creates a real local directory tree for `src`, symlinks individual upstream source/resource files, and excludes all existing `bin/` and `obj/` trees.
+- The build explicitly creates and verifies local, non-symlink `obj/` and `bin/` directories for `LibSE`, `LibUiLogic`, and `UI`. All reference assemblies and intermediate outputs are therefore generated and consumed inside the same v0.2.4 workspace.
+- The upstream Subtitle Edit source cache is read-only from this build's perspective. The script can reuse the v0.2.3 source cache or the original v0.2.1 cache, without cleaning or modifying either one.
+- v0.2.4 uses separate cache, workspace, staging, and installation directories. It installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.4/`.
+- **Validation boundary:** this source patch has passed shell/static workspace checks in the development environment, but the macOS ARM64 Publish and all 40 packaged tests must still pass on the user's Mac before v0.2.4 is accepted or installed.
+
 ## v0.2.3 build hotfix
 
 - Fixed a compile-time positional-record argument-order bug in subtitle candidate parsing. The constructor now receives `LanguageTag` before the `IsForced` and `IsSdh` flags, matching the declared record signature.
 - Strengthened the existing parser regression checks to verify language, non-English, Forced, and SDH fields land in the intended record properties.
-- Build script now creates a v0.2.3-specific build workspace and references upstream Subtitle Edit source through symlinks. It no longer deletes or replaces `tools/SubtitleSyncCenter` inside the v0.2.1 cache.
+- The initial v0.2.3 overlay isolated the companion project but symlinked the entire upstream `src` tree, leaving LibSE/LibUiLogic intermediates in the shared source cache. This incomplete isolation is superseded by the v0.2.4 physical src-directory overlay.
 - This environment has no .NET SDK and cannot execute the macOS ARM64 publish; the Mac build must confirm all 40 packaged tests before installation.
 
 ## What changed in v0.2.2
@@ -32,7 +41,7 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - **Safe overwrite:** existing generated outputs are skipped by default. `--overwrite` makes timestamped backups before replacing generated output/report files. Original source subtitles and videos are never modified.
 - **Review-oriented reports:** per-episode JSON records proposed and applied cue times, speech match ratios, reading speed, alignment statuses, quality flags, model/cache information, audio selection, and elapsed times. A self-contained offline HTML review page lets you filter flagged cues, search subtitle text/reasons, and compare original, proposed, and applied timestamps. Out-of-order source cues are blocked before alignment because the upstream retimer requires chronological input. Human-review cues are flagged rather than silently forced into place.
 - **Live progress and logs:** Parakeet output and Canary batch progress are streamed to the terminal and saved under `_SubtitleSync/Logs/`. The batch report is written before model work and refreshed after each episode, so it remains a useful checkpoint if a run is canceled.
-- **Build gate:** the Mac build script runs all 40 packaged self-tests before installing v0.2.3; any previous v0.2.3 build is kept in a timestamped backup folder.
+- **Build gate:** the Mac build script runs all 40 packaged self-tests before installing the selected version; v0.2.4 installs separately and does not overwrite v0.2.1 or v0.2.3.
 
 ## Alignment pipeline
 
@@ -74,8 +83,8 @@ The v0.1 Canary model download alone is not enough: Parakeet is the independent 
 1. Unzip this package.
 2. Double-click `build.command`.
 3. Accept the per-user .NET 10 SDK installation if needed.
-4. The script reuses the Subtitle Edit v5.4.0 source already downloaded by v0.2.1 when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 40 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.3/`.
-5. Double-click the generated `run.command` in that folder. v0.2.3 installs beside v0.2.1 at `~/Applications/SubtitleSyncCenter-v0.2.3/`; it does not overwrite the earlier installation.
+4. The script reuses the Subtitle Edit v5.4.0 source already downloaded by v0.2.1 when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 40 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.4/`.
+5. Double-click the generated `run.command` in that folder. v0.2.4 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.4/`; it does not overwrite them.
 6. Choose the media folder. Review the match and audio-track preview.
 7. Choose all matched episodes or a single episode; then choose how existing generated files and transcript cache should be handled.
 8. Select CrispASR, Parakeet and Canary files when they are not auto-detected.
@@ -148,7 +157,7 @@ The report can mark cues for review because of upstream unconfirmed/disputed sta
 - Video: MKV, MP4, M4V, MOV, AVI, WebM, TS, M2TS.
 - External text subtitles: SRT, ASS, SSA. Source text encoding is detected through Subtitle Edit's own `LanguageAutoDetect` / `FileUtil` path rather than forcing UTF-8.
 - Spoken language and subtitle text: English only.
-- Embedded MKV subtitle extraction, PGS/VobSub OCR, Chinese subtitle time mapping, bilingual splitting/merging, and a waveform-based manual review GUI are not included in v0.2.3.
+- Embedded MKV subtitle extraction, PGS/VobSub OCR, Chinese subtitle time mapping, bilingual splitting/merging, and a waveform-based manual review GUI are not included in v0.2.4.
 - The app reuses Subtitle Edit's real timing core, including frame snapping when the saved GUI is in frame mode, but it is not the full Subtitle Edit GUI. It does not implement the waveform review, speech isolation, shot-change snapping, or manual drag-and-drop UI.
 
 ## Validation status

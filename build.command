@@ -3,15 +3,16 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.dotnet:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$PATH"
-BUILD_ROOT="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.3"
+BUILD_ROOT="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.4"
 SOURCE_CACHE_DIR="$BUILD_ROOT/source-cache/SubtitleEdit-5.4.0"
-PREVIOUS_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.1/SubtitleEdit-5.4.0"
+PREVIOUS_V0_2_3_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.3/source-cache/SubtitleEdit-5.4.0"
+PREVIOUS_V0_2_1_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.1/SubtitleEdit-5.4.0"
 BUILD_SOURCE_DIR="$BUILD_ROOT/build-work/SubtitleEdit-5.4.0"
 ARCHIVE="$BUILD_ROOT/subtitleedit-v5.4.0.tar.gz"
-OUTPUT_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.3"
-STAGE_DIR="$HOME/Applications/.SubtitleSyncCenter-v0.2.3-stage-$$"
+OUTPUT_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.4"
+STAGE_DIR="$HOME/Applications/.SubtitleSyncCenter-v0.2.4-stage-$"
 
-printf '\nSubtitle Sync Center v0.2.3 | macOS Apple Silicon\n'
+printf '\nSubtitle Sync Center v0.2.4 | macOS Apple Silicon\n'
 printf 'This hotfix corrects subtitle-candidate metadata argument order and keeps the v0.2.1 source cache intact.\n\n'
 
 if [ "$(uname -m)" != "arm64" ]; then
@@ -48,9 +49,14 @@ if ! dotnet --list-sdks | grep -q '^10\.'; then
   exit 1
 fi
 
-if [ ! -f "$SOURCE_CACHE_DIR/src/ui/UI.csproj" ] && [ -f "$PREVIOUS_SOURCE_DIR/src/ui/UI.csproj" ]; then
-  SOURCE_CACHE_DIR="$PREVIOUS_SOURCE_DIR"
-  echo "Reusing the already downloaded Subtitle Edit v5.4.0 source from the v0.2.1 build cache (read-only source layout)..."
+if [ ! -f "$SOURCE_CACHE_DIR/src/ui/UI.csproj" ]; then
+  for CANDIDATE_SOURCE_DIR in "$PREVIOUS_V0_2_3_SOURCE_DIR" "$PREVIOUS_V0_2_1_SOURCE_DIR"; do
+    if [ -f "$CANDIDATE_SOURCE_DIR/src/ui/UI.csproj" ]; then
+      SOURCE_CACHE_DIR="$CANDIDATE_SOURCE_DIR"
+      echo "Reusing the already downloaded Subtitle Edit v5.4.0 source from an earlier build cache (read-only source tree)..."
+      break
+    fi
+  done
 fi
 
 if [ ! -f "$SOURCE_CACHE_DIR/src/ui/UI.csproj" ]; then
@@ -71,19 +77,67 @@ if [ ! -f "$SOURCE_CACHE_DIR/src/ui/UI.csproj" ]; then
   mv "$EXTRACTED" "$SOURCE_CACHE_DIR"
 fi
 
-# Build in a version-specific overlay. Only upstream source files/directories are symlinked;
-# the new SubtitleSyncCenter project and all its obj/bin files stay in the v0.2.3 cache.
-# This avoids deleting or replacing tools/SubtitleSyncCenter from the user's v0.2.1 cache.
+# Build in a version-specific overlay. Keep the upstream source cache read-only:
+# mirror the src directory structure locally, symlink individual source/resource files,
+# and deliberately omit every upstream bin/obj directory. MSBuild must create its own
+# reference assemblies and intermediate outputs inside this v0.2.4 workspace. This avoids
+# the v0.2.3 CS0006 failure caused by reusing intermediate-output paths through a src symlink.
+# The user's v0.2.1/v0.2.3 source caches and installed applications are never cleaned or replaced.
 rm -rf "$BUILD_SOURCE_DIR"
-mkdir -p "$BUILD_SOURCE_DIR"
+mkdir -p "$BUILD_SOURCE_DIR" "$BUILD_SOURCE_DIR/src"
+
 for ENTRY in "$SOURCE_CACHE_DIR"/* "$SOURCE_CACHE_DIR"/.[!.]*; do
   [ -e "$ENTRY" ] || [ -L "$ENTRY" ] || continue
   NAME="$(basename "$ENTRY")"
   case "$NAME" in
-    tools|.git) continue ;;
+    tools|src|.git) continue ;;
   esac
   ln -s "$ENTRY" "$BUILD_SOURCE_DIR/$NAME"
 done
+
+# Create real directories under src, excluding any cached MSBuild bin/obj trees.
+(
+  cd "$SOURCE_CACHE_DIR/src"
+  find . -type d \( -name obj -o -name bin \) -prune -o -type d -print
+) | while IFS= read -r RELATIVE_PATH; do
+  RELATIVE_PATH="${RELATIVE_PATH#./}"
+  [ -n "$RELATIVE_PATH" ] || continue
+  mkdir -p "$BUILD_SOURCE_DIR/src/$RELATIVE_PATH"
+done
+
+# Link source and resource files individually. No upstream directory, bin, or obj
+# directory is linked into the build workspace.
+(
+  cd "$SOURCE_CACHE_DIR/src"
+  find . -type d \( -name obj -o -name bin \) -prune -o \( -type f -o -type l \) -print
+) | while IFS= read -r RELATIVE_PATH; do
+  RELATIVE_PATH="${RELATIVE_PATH#./}"
+  [ -n "$RELATIVE_PATH" ] || continue
+  ln -s "$SOURCE_CACHE_DIR/src/$RELATIVE_PATH" "$BUILD_SOURCE_DIR/src/$RELATIVE_PATH"
+done
+
+# These are the projects in the build reference chain: UI -> LibUiLogic -> LibSE.
+# Explicitly create local intermediate/output folders and fail before MSBuild if any
+# project directory or obj/bin folder has accidentally become a symlink.
+for PROJECT_DIR in src/libse src/libuilogic src/ui; do
+  case "$PROJECT_DIR" in
+    src/libse) PROJECT_FILE="LibSE.csproj" ;;
+    src/libuilogic) PROJECT_FILE="LibUiLogic.csproj" ;;
+    src/ui) PROJECT_FILE="UI.csproj" ;;
+  esac
+  if [ ! -f "$BUILD_SOURCE_DIR/$PROJECT_DIR/$PROJECT_FILE" ]; then
+    echo "Missing upstream project file in isolated workspace: $PROJECT_DIR/$PROJECT_FILE"
+    exit 1
+  fi
+  mkdir -p "$BUILD_SOURCE_DIR/$PROJECT_DIR/obj" "$BUILD_SOURCE_DIR/$PROJECT_DIR/bin"
+  for OUTPUT_DIR in "$BUILD_SOURCE_DIR/$PROJECT_DIR" "$BUILD_SOURCE_DIR/$PROJECT_DIR/obj" "$BUILD_SOURCE_DIR/$PROJECT_DIR/bin"; do
+    if [ -L "$OUTPUT_DIR" ]; then
+      echo "Workspace isolation check failed: $OUTPUT_DIR is a symlink."
+      exit 1
+    fi
+  done
+done
+
 mkdir -p "$BUILD_SOURCE_DIR/tools"
 cp -R "$SCRIPT_DIR/tools/SubtitleSyncCenter" "$BUILD_SOURCE_DIR/tools/"
 
