@@ -98,7 +98,7 @@ done
 # Create real directories under src, excluding any cached MSBuild bin/obj trees.
 (
   cd "$SOURCE_CACHE_DIR/src"
-  find . -type d \( -name obj -o -name bin \) -prune -o -type d -print
+  find . \( -name obj -o -name bin \) -prune -o -type d -print
 ) | while IFS= read -r RELATIVE_PATH; do
   RELATIVE_PATH="${RELATIVE_PATH#./}"
   [ -n "$RELATIVE_PATH" ] || continue
@@ -109,7 +109,7 @@ done
 # directory is linked into the build workspace.
 (
   cd "$SOURCE_CACHE_DIR/src"
-  find . -type d \( -name obj -o -name bin \) -prune -o \( -type f -o -type l \) -print
+  find . \( -name obj -o -name bin \) -prune -o \( -type f -o -type l \) -print
 ) | while IFS= read -r RELATIVE_PATH; do
   RELATIVE_PATH="${RELATIVE_PATH#./}"
   [ -n "$RELATIVE_PATH" ] || continue
