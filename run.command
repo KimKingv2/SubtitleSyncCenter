@@ -152,7 +152,7 @@ if [ -n "$VAD" ]; then ARGS+=(--vad-model "$VAD"); fi
 if [[ "$OVERWRITE_CHOICE" == "Back up and replace existing outputs"* ]]; then ARGS+=(--overwrite); fi
 if [[ "$CACHE_CHOICE" == "Disable transcript cache"* ]]; then ARGS+=(--no-cache); fi
 
-printf '\nStarting Subtitle Sync Center v0.2.7...\n\n'
+printf '\nStarting Subtitle Sync Center v0.2.8...\n\n'
 if "$BIN" "${ARGS[@]}"; then
   STATUS=0
 else
