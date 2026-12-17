@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.9
+
+- Add a conservative app-layer evidence gate: a normal Canary move is held at the Subtitle Edit fallback when the upstream speech match is below 0.35, the split/merge-aware transcript check is also below 0.35, the nearest Parakeet word is more than 5 seconds away, and the local Canary move is at least 500 ms. The cue is explicitly flagged for human review; this does not change Subtitle Edit's upstream status thresholds.
+- Add split/merge-aware report-side token matching for exact one-to-three token concatenations (for example, `Kickpuncher` / `Kick puncher`). It improves evidence interpretation without changing displayed subtitle text or injecting synthetic words into the upstream aligner.
+- Preserve RoughSync measurements when they do not cross the MaxShift apply threshold. Reports now distinguish unavailable measurements, measured-but-not-applied offsets, and offsets actually applied.
+- Add per-cue RoughSync baseline deltas, Canary-local deltas, final deltas, nearest Parakeet-word distance, and split/merge-aware speech-match ratio.
+- Add conservative short-alignment candidate flags for suspicious duration collapses (proposed duration at most 480 ms and at most 55% of a baseline cue at least 800 ms long). These are review-only; the app does not force-expand cue durations.
+- Bump JSON report schema to 4 and expand the offline review table with the new evidence columns. Keep the 100 ms final advance, saved MaxShift, and 24 ms minimum-gap defaults unchanged.
+- Add four regression tests. A complete Mac ARM64 build and 44/44 packaged self-tests are required before accepting the release.
+
+
 ## v0.2.8
 
 - Fix the v0.2.7 installer path collision. The workspace verification loop previously reused `OUTPUT_DIR` as its loop variable; after the final UI-project iteration, the variable pointed to `src/ui/bin`, so the staged application was installed inside the temporary build workspace instead of Applications.

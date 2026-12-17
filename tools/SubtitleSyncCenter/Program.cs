@@ -13,7 +13,7 @@ namespace SubtitleSyncCenter;
 
 internal static class Program
 {
-    private const string Version = "0.2.8";
+    private const string Version = "0.2.9";
     private const string UpstreamVersion = "5.4.0";
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -145,11 +145,26 @@ internal static class Program
         string? LogFile)
     {
         public double? AudioOffsetMilliseconds { get; init; }
+        public bool? RoughSyncMeasured { get; init; }
+        public bool? RoughSyncApplied { get; init; }
+        public string? RoughSyncDecision { get; init; }
+        public int? WeakSpeechEvidenceHeldLines { get; init; }
+        public int? ShortAlignmentCandidates { get; init; }
     }
 
     private sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError);
     private sealed record SpeechResult(List<SpeechToTextCheck.HeardWord> Words, bool CacheHit, double Seconds, string CacheKey);
-    private sealed record CueQuality(string[] ReviewReasons, double? CharactersPerSecond, double StartSeconds, double EndSeconds);
+    private sealed record CueQuality(string[] ReviewReasons, double? CharactersPerSecond, double StartSeconds, double EndSeconds)
+    {
+        public double? NormalizedSpeechMatchRatio { get; init; }
+        public double? NearestSpeechDistanceSeconds { get; init; }
+        public double? RoughSyncStartDeltaMilliseconds { get; init; }
+        public double? RoughSyncEndDeltaMilliseconds { get; init; }
+        public double? CanaryStartDeltaMilliseconds { get; init; }
+        public double? CanaryEndDeltaMilliseconds { get; init; }
+        public bool HeldForWeakSpeechEvidence { get; init; }
+        public bool ShortAlignmentCandidate { get; init; }
+    }
 
     private sealed class InlineProgress<T>(Action<T> action) : IProgress<T>
     {
@@ -725,11 +740,23 @@ internal static class Program
 
             Log("Measuring whole-file drift and edit jumps (RoughSync)...");
             IReadOnlyList<SubtitleRetimer.Line> syncedLines = originalLines;
-            RoughSync.Result? roughSync = RoughSync.Measure(originalLines, speech.Words);
-            if (roughSync != null && roughSync.MaxAbsOffset > options.MaxShiftSeconds)
-                syncedLines = RoughSync.Apply(originalLines, roughSync);
+            // Keep the measurement even when it does not cross the apply threshold.
+            // A measured-but-not-applied offset is useful evidence and must not be reported as null.
+            RoughSync.Result? roughSyncMeasurement = RoughSync.Measure(originalLines, speech.Words);
+            var roughSyncApplied = roughSyncMeasurement != null &&
+                                   roughSyncMeasurement.MaxAbsOffset > options.MaxShiftSeconds;
+            var roughSyncDecision = roughSyncMeasurement == null
+                ? "unavailable-insufficient-anchors"
+                : roughSyncApplied
+                    ? "applied-max-offset-exceeded-threshold"
+                    : "measured-below-max-shift-threshold";
+            if (roughSyncApplied)
+                syncedLines = RoughSync.Apply(originalLines, roughSyncMeasurement!);
+
+            if (roughSyncMeasurement == null)
+                Log("RoughSync measurement unavailable (insufficient usable speech anchors).");
             else
-                roughSync = null;
+                Log($"RoughSync measured: anchors={roughSyncMeasurement.AnchorLines}, spoken={roughSyncMeasurement.SpokenLines}, maxAbsOffset={roughSyncMeasurement.MaxAbsOffset * 1000.0:0} ms, threshold={options.MaxShiftSeconds:0.###} s, decision={roughSyncDecision}.");
 
             Log("Forced alignment: Canary CTC...");
             using var audio = new FfmpegWindowAudioSource(ffmpeg, wave, audioDuration, work);
@@ -743,15 +770,61 @@ internal static class Program
 
             if (results.Length != originalLines.Length)
                 throw new InvalidDataException("The aligner returned a different number of subtitle cues. No output was written.");
-            if (roughSync != null)
+            if (roughSyncApplied)
                 RoughSync.Merge(originalLines, syncedLines, results);
 
+            var diagnosticSpeechWords = speech.Words
+                .OrderBy(word => word.Start)
+                .ThenBy(word => word.End)
+                .ToArray();
+            var normalizedSpeechMatchRatios = new double?[results.Length];
+            var nearestSpeechDistances = new double?[results.Length];
+            var heldForWeakSpeechEvidence = new bool[results.Length];
+            var shortAlignmentCandidates = new bool[results.Length];
             var placements = new SubtitleRetimer.Placement[results.Length];
             var failed = 0;
+            var weakSpeechEvidenceHeldLines = 0;
+            var shortAlignmentCandidateCount = 0;
+
             for (var i = 0; i < results.Length; i++)
             {
                 var result = results[i];
-                var apply = SubtitleRetimer.IsMove(result.Status) && !SubtitleRetimer.IsUnconfirmed(result.Status);
+                var isMove = SubtitleRetimer.IsMove(result.Status);
+                var isUnconfirmed = SubtitleRetimer.IsUnconfirmed(result.Status);
+                normalizedSpeechMatchRatios[i] = GetNormalizedSpeechMatchRatio(
+                    originalLines[i].Text, diagnosticSpeechWords, result.StartSeconds, result.EndSeconds);
+                nearestSpeechDistances[i] = GetNearestSpeechDistanceSeconds(
+                    diagnosticSpeechWords, result.StartSeconds, result.EndSeconds);
+
+                var canaryLocalMoveSeconds = Math.Max(
+                    Math.Abs(result.StartSeconds - syncedLines[i].StartSeconds),
+                    Math.Abs(result.EndSeconds - syncedLines[i].EndSeconds));
+                var weakEvidenceHold = ShouldHoldWeakSpeechMove(
+                    result.HeardRatio,
+                    normalizedSpeechMatchRatios[i],
+                    nearestSpeechDistances[i],
+                    canaryLocalMoveSeconds,
+                    isMove,
+                    isUnconfirmed);
+                heldForWeakSpeechEvidence[i] = weakEvidenceHold;
+
+                var baselineDuration = syncedLines[i].EndSeconds - syncedLines[i].StartSeconds;
+                var proposedDuration = result.EndSeconds - result.StartSeconds;
+                var shortCandidate = IsShortAlignmentCandidate(baselineDuration, proposedDuration, isMove);
+                shortAlignmentCandidates[i] = shortCandidate;
+
+                if (weakEvidenceHold)
+                {
+                    weakSpeechEvidenceHeldLines++;
+                    Log($"[WEAK SPEECH EVIDENCE] Cue {i + 1}: held Canary move; HeardRatio={result.HeardRatio:0.000}, split/merge ratio={normalizedSpeechMatchRatios[i]:0.000}, nearest transcript word={nearestSpeechDistances[i]:0.00}s, local move={canaryLocalMoveSeconds:0.000}s. Kept the upstream fallback for review.");
+                }
+                if (shortCandidate)
+                {
+                    shortAlignmentCandidateCount++;
+                    Log($"[SHORT ALIGNMENT CANDIDATE] Cue {i + 1}: baseline={baselineDuration:0.000}s, proposed={proposedDuration:0.000}s. Review this cue; no automatic duration expansion was applied.");
+                }
+
+                var apply = isMove && !isUnconfirmed && !weakEvidenceHold;
                 if (apply)
                 {
                     placements[i] = new SubtitleRetimer.Placement(result.StartSeconds, result.EndSeconds, true);
@@ -803,8 +876,11 @@ internal static class Program
                 if (SubtitleRetimer.IsUnconfirmed(results[i].Status)) reasons.Add(results[i].Status.ToString());
                 if (results[i].Status == SubtitleRetimer.LineStatus.Failed) reasons.Add("AlignerFailed");
                 if (results[i].Status == SubtitleRetimer.LineStatus.ShiftTooLarge) reasons.Add("ShiftTooLarge");
-                if (results[i].HeardRatio is < 0.35 && SubtitleRetimer.IsMove(results[i].Status))
+                if (results[i].HeardRatio is < 0.35 && (normalizedSpeechMatchRatios[i] ?? 0) < 0.35 &&
+                    SubtitleRetimer.IsMove(results[i].Status))
                     reasons.Add("LowSpeechMatch");
+                if (heldForWeakSpeechEvidence[i]) reasons.Add("WeakSpeechEvidenceMove");
+                if (shortAlignmentCandidates[i]) reasons.Add("ShortAlignmentCandidate");
 
                 var text = HtmlUtil.RemoveHtmlTags(originalLines[i].Text, true);
                 var duration = Math.Max(0.001, actualEnds[i] - actualStarts[i]);
@@ -832,7 +908,23 @@ internal static class Program
 
                 if (reasons.Count > 0) review++;
                 cueQuality[i] = new CueQuality(reasons.Distinct().ToArray(),
-                    text.Length == 0 ? null : Math.Round(cps, 2), actualStarts[i], actualEnds[i]);
+                    text.Length == 0 ? null : Math.Round(cps, 2), actualStarts[i], actualEnds[i])
+                {
+                    NormalizedSpeechMatchRatio = normalizedSpeechMatchRatios[i] is { } ratio
+                        ? Math.Round(ratio, 3) : null,
+                    NearestSpeechDistanceSeconds = nearestSpeechDistances[i] is { } gap
+                        ? Math.Round(gap, 3) : null,
+                    RoughSyncStartDeltaMilliseconds = Math.Round(
+                        (syncedLines[i].StartSeconds - originalLines[i].StartSeconds) * 1000.0, 3),
+                    RoughSyncEndDeltaMilliseconds = Math.Round(
+                        (syncedLines[i].EndSeconds - originalLines[i].EndSeconds) * 1000.0, 3),
+                    CanaryStartDeltaMilliseconds = Math.Round(
+                        (results[i].StartSeconds - syncedLines[i].StartSeconds) * 1000.0, 3),
+                    CanaryEndDeltaMilliseconds = Math.Round(
+                        (results[i].EndSeconds - syncedLines[i].EndSeconds) * 1000.0, 3),
+                    HeldForWeakSpeechEvidence = heldForWeakSpeechEvidence[i],
+                    ShortAlignmentCandidate = shortAlignmentCandidates[i],
+                };
             }
 
             if (config.Overwrite && (File.Exists(output) || File.Exists(reportPath) || File.Exists(reviewHtmlPath)))
@@ -841,7 +933,7 @@ internal static class Program
 
             var reportData = new
             {
-                schemaVersion = 3,
+                schemaVersion = 4,
                 application = $"Subtitle Sync Center v{Version}",
                 engine = $"Subtitle Edit {UpstreamVersion} GUI timing classes",
                 generatedAtUtc = DateTimeOffset.UtcNow,
@@ -874,13 +966,20 @@ internal static class Program
                     elapsedSeconds = Math.Round(speech.Seconds, 2),
                     cacheNote = "Only the word-level transcript is cached. Extracted audio and original media are not retained.",
                 },
-                roughSync = roughSync == null ? null : new
+                roughSync = new
                 {
-                    anchorLines = roughSync.AnchorLines,
-                    spokenLines = roughSync.SpokenLines,
-                    firstOffsetMilliseconds = Math.Round(roughSync.Offsets.FirstOrDefault() * 1000),
-                    lastOffsetMilliseconds = Math.Round(roughSync.Offsets.LastOrDefault() * 1000),
-                    maxAbsoluteOffsetMilliseconds = Math.Round(roughSync.MaxAbsOffset * 1000),
+                    measured = roughSyncMeasurement != null,
+                    applied = roughSyncApplied,
+                    decision = roughSyncDecision,
+                    maxShiftThresholdSeconds = options.MaxShiftSeconds,
+                    anchorLines = roughSyncMeasurement?.AnchorLines ?? 0,
+                    spokenLines = roughSyncMeasurement?.SpokenLines ?? 0,
+                    firstOffsetMilliseconds = roughSyncMeasurement == null
+                        ? (double?)null : Math.Round(roughSyncMeasurement.Offsets.FirstOrDefault() * 1000),
+                    lastOffsetMilliseconds = roughSyncMeasurement == null
+                        ? (double?)null : Math.Round(roughSyncMeasurement.Offsets.LastOrDefault() * 1000),
+                    maxAbsoluteOffsetMilliseconds = roughSyncMeasurement == null
+                        ? (double?)null : Math.Round(roughSyncMeasurement.MaxAbsOffset * 1000),
                 },
                 alignment = new
                 {
@@ -898,6 +997,9 @@ internal static class Program
                     beyondAudioDurationIssues = outOfRangeIssues,
                     unconfirmedOrDisputed = results.Count(r => SubtitleRetimer.IsUnconfirmed(r.Status)),
                     shiftTooLarge = results.Count(r => r.Status == SubtitleRetimer.LineStatus.ShiftTooLarge),
+                    weakSpeechEvidenceHeldLines,
+                    shortAlignmentCandidates = shortAlignmentCandidateCount,
+                    splitMergeAwareSpeechCheck = "Report-side token sequence comparison; allows exact 1-to-3 token split/merge matches and does not alter displayed subtitle text.",
                 },
                 settings = new
                 {
@@ -926,7 +1028,19 @@ internal static class Program
                     proposedEnd = result.EndSeconds,
                     appliedStart = cueQuality[index].StartSeconds,
                     appliedEnd = cueQuality[index].EndSeconds,
-                    defaultApply = SubtitleRetimer.IsMove(result.Status) && !SubtitleRetimer.IsUnconfirmed(result.Status),
+                    defaultApply = SubtitleRetimer.IsMove(result.Status) &&
+                                   !SubtitleRetimer.IsUnconfirmed(result.Status) &&
+                                   !cueQuality[index].HeldForWeakSpeechEvidence,
+                    normalizedSpeechMatchRatio = cueQuality[index].NormalizedSpeechMatchRatio,
+                    nearestSpeechWordDistanceSeconds = cueQuality[index].NearestSpeechDistanceSeconds,
+                    roughSyncBaselineStartDeltaMilliseconds = cueQuality[index].RoughSyncStartDeltaMilliseconds,
+                    roughSyncBaselineEndDeltaMilliseconds = cueQuality[index].RoughSyncEndDeltaMilliseconds,
+                    canaryLocalStartDeltaMilliseconds = cueQuality[index].CanaryStartDeltaMilliseconds,
+                    canaryLocalEndDeltaMilliseconds = cueQuality[index].CanaryEndDeltaMilliseconds,
+                    finalStartDeltaMilliseconds = Math.Round((cueQuality[index].StartSeconds - originalLines[index].StartSeconds) * 1000.0, 3),
+                    finalEndDeltaMilliseconds = Math.Round((cueQuality[index].EndSeconds - originalLines[index].EndSeconds) * 1000.0, 3),
+                    heldForWeakSpeechEvidence = cueQuality[index].HeldForWeakSpeechEvidence,
+                    shortAlignmentCandidate = cueQuality[index].ShortAlignmentCandidate,
                     charactersPerSecond = cueQuality[index].CharactersPerSecond,
                     reviewReasons = cueQuality[index].ReviewReasons,
                 }).ToArray(),
@@ -941,15 +1055,20 @@ internal static class Program
             return new EpisodeReport(video, subtitlePath, output, review > 0 ? "completed_with_review" : "completed", null,
                 subtitle.Paragraphs.Count, changed, review, failed, audioTrack.Index, audioTrack.Language,
                 audioTrack.Title, episode.AudioSelection, episode.AudioWarning, speech.Words.Count,
-                roughSync?.AnchorLines ?? 0,
-                roughSync == null ? null : Math.Round(roughSync.Offsets.FirstOrDefault() * 1000),
-                roughSync == null ? null : Math.Round(roughSync.Offsets.LastOrDefault() * 1000),
-                roughSync == null ? null : Math.Round(roughSync.MaxAbsOffset * 1000),
+                roughSyncMeasurement?.AnchorLines ?? 0,
+                roughSyncMeasurement == null ? null : Math.Round(roughSyncMeasurement.Offsets.FirstOrDefault() * 1000),
+                roughSyncMeasurement == null ? null : Math.Round(roughSyncMeasurement.Offsets.LastOrDefault() * 1000),
+                roughSyncMeasurement == null ? null : Math.Round(roughSyncMeasurement.MaxAbsOffset * 1000),
                 config.AdvanceMilliseconds, speech.CacheHit, speech.Seconds,
                 Math.Round(alignmentTimer.Elapsed.TotalSeconds, 2), Math.Round(totalTimer.Elapsed.TotalSeconds, 2),
                 reportPath, reviewHtmlPath, logPath)
             {
                 AudioOffsetMilliseconds = episode.AudioOffsetSeconds is { } offset ? Math.Round(offset * 1000.0, 3) : null,
+                RoughSyncMeasured = roughSyncMeasurement != null,
+                RoughSyncApplied = roughSyncApplied,
+                RoughSyncDecision = roughSyncDecision,
+                WeakSpeechEvidenceHeldLines = weakSpeechEvidenceHeldLines,
+                ShortAlignmentCandidates = shortAlignmentCandidateCount,
             };
         }
         finally
@@ -1338,6 +1457,166 @@ internal static class Program
         return false;
     }
 
+    private const double WeakSpeechMatchThreshold = 0.35;
+    private const double WeakSpeechDistanceSeconds = 5.0;
+    private const double WeakSpeechMinimumMoveSeconds = 0.5;
+    private const double SpeechMatchContextSeconds = 1.5;
+    private const double ShortAlignmentSeconds = 0.48;
+    private const double ShortAlignmentBaselineMinimumSeconds = 0.8;
+    private const double ShortAlignmentDurationRatio = 0.55;
+
+    private static string[] TokenizeSpeechText(string text)
+    {
+        var plainText = HtmlUtil.RemoveHtmlTags(text ?? string.Empty, true);
+        return Regex.Matches(plainText, @"[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
+            .Cast<Match>()
+            .Select(match => NormalizeSpeechToken(match.Value))
+            .Where(token => token.Length > 0)
+            .ToArray();
+    }
+
+    private static string NormalizeSpeechToken(string value)
+    {
+        var normalized = value.Normalize(NormalizationForm.FormKD);
+        var builder = new StringBuilder(normalized.Length);
+        foreach (var character in normalized)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark)
+                continue;
+            if (char.IsLetterOrDigit(character))
+                builder.Append(char.ToLowerInvariant(character));
+        }
+        return builder.ToString();
+    }
+
+    // Sequence matching accepts exact concatenations of 1-3 subtitle tokens and
+    // 1-3 transcript tokens. This catches forms such as "Kickpuncher" / "Kick puncher"
+    // without loosening the upstream fuzzy-match threshold or rewriting subtitle text.
+    private static double CalculateFlexibleTokenMatchRatio(
+        IReadOnlyList<string> subtitleTokens,
+        IReadOnlyList<string> transcriptTokens)
+    {
+        if (subtitleTokens.Count == 0)
+            return 0;
+
+        var matched = new int[subtitleTokens.Count + 1, transcriptTokens.Count + 1];
+        for (var i = 0; i <= subtitleTokens.Count; i++)
+        {
+            for (var j = 0; j <= transcriptTokens.Count; j++)
+            {
+                if (i > 0)
+                    matched[i, j] = Math.Max(matched[i, j], matched[i - 1, j]);
+                if (j > 0)
+                    matched[i, j] = Math.Max(matched[i, j], matched[i, j - 1]);
+
+                for (var subtitleCount = 1; subtitleCount <= 3 && subtitleCount <= i; subtitleCount++)
+                {
+                    var subtitleCombined = string.Concat(
+                        subtitleTokens.Skip(i - subtitleCount).Take(subtitleCount));
+                    for (var transcriptCount = 1; transcriptCount <= 3 && transcriptCount <= j; transcriptCount++)
+                    {
+                        var transcriptCombined = string.Concat(
+                            transcriptTokens.Skip(j - transcriptCount).Take(transcriptCount));
+                        if (subtitleCombined == transcriptCombined)
+                        {
+                            matched[i, j] = Math.Max(matched[i, j],
+                                matched[i - subtitleCount, j - transcriptCount] + subtitleCount);
+                        }
+                    }
+                }
+            }
+        }
+
+        return Math.Clamp(matched[subtitleTokens.Count, transcriptTokens.Count] /
+            (double)subtitleTokens.Count, 0, 1);
+    }
+
+    private static double? GetNormalizedSpeechMatchRatio(
+        string subtitleText,
+        IReadOnlyList<SpeechToTextCheck.HeardWord> words,
+        double proposedStart,
+        double proposedEnd)
+    {
+        var subtitleTokens = TokenizeSpeechText(subtitleText);
+        if (subtitleTokens.Length == 0 || !double.IsFinite(proposedStart) ||
+            !double.IsFinite(proposedEnd) || proposedEnd <= proposedStart)
+            return null;
+
+        var windowStart = Math.Max(0, proposedStart - SpeechMatchContextSeconds);
+        var windowEnd = proposedEnd + SpeechMatchContextSeconds;
+        var transcriptTokens = words
+            .Where(word => word.End >= windowStart && word.Start <= windowEnd)
+            .Select(word => NormalizeSpeechToken(word.Word))
+            .Where(token => token.Length > 0)
+            .ToArray();
+
+        return CalculateFlexibleTokenMatchRatio(subtitleTokens, transcriptTokens);
+    }
+
+    // The input is sorted by start/end. Binary search finds the first token whose
+    // end reaches the cue; only that token and its immediate predecessor can be nearest.
+    private static double? GetNearestSpeechDistanceSeconds(
+        IReadOnlyList<SpeechToTextCheck.HeardWord> words,
+        double cueStart,
+        double cueEnd)
+    {
+        if (words.Count == 0 || !double.IsFinite(cueStart) ||
+            !double.IsFinite(cueEnd) || cueEnd <= cueStart)
+            return null;
+
+        var low = 0;
+        var high = words.Count;
+        while (low < high)
+        {
+            var middle = low + (high - low) / 2;
+            if (words[middle].End < cueStart)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        var nearest = double.PositiveInfinity;
+        if (low < words.Count)
+        {
+            var next = words[low];
+            nearest = next.Start <= cueEnd ? 0 : Math.Max(0, next.Start - cueEnd);
+        }
+        if (low > 0)
+        {
+            var previous = words[low - 1];
+            nearest = Math.Min(nearest, Math.Max(0, cueStart - previous.End));
+        }
+
+        return double.IsFinite(nearest) ? nearest : null;
+    }
+
+    private static bool ShouldHoldWeakSpeechMove(
+        double? upstreamHeardRatio,
+        double? normalizedMatchRatio,
+        double? nearestSpeechDistanceSeconds,
+        double canaryLocalMoveSeconds,
+        bool isMove,
+        bool isUnconfirmed)
+    {
+        return isMove && !isUnconfirmed &&
+               upstreamHeardRatio is { } heardRatio && heardRatio < WeakSpeechMatchThreshold &&
+               (normalizedMatchRatio ?? 0) < WeakSpeechMatchThreshold &&
+               nearestSpeechDistanceSeconds is { } distance && distance > WeakSpeechDistanceSeconds &&
+               canaryLocalMoveSeconds >= WeakSpeechMinimumMoveSeconds;
+    }
+
+    private static bool IsShortAlignmentCandidate(
+        double baselineDurationSeconds,
+        double proposedDurationSeconds,
+        bool isMove)
+    {
+        return isMove &&
+               baselineDurationSeconds >= ShortAlignmentBaselineMinimumSeconds &&
+               proposedDurationSeconds > 0 &&
+               proposedDurationSeconds <= ShortAlignmentSeconds &&
+               proposedDurationSeconds <= baselineDurationSeconds * ShortAlignmentDurationRatio;
+    }
+
     private static SubtitleRetimer.Placement[] ApplyFinalAdvanceAndReconcile(
         IReadOnlyList<SubtitleRetimer.Line> original,
         IReadOnlyList<SubtitleRetimer.Placement> aligned,
@@ -1628,7 +1907,7 @@ internal static class Program
               </div>
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th>#</th><th>Subtitle text</th><th>Status</th><th>Speech match</th><th>Original</th><th>Proposed</th><th>Applied</th><th>CPS</th><th>Review reason</th></tr></thead>
+                  <thead><tr><th>#</th><th>Subtitle text</th><th>Status</th><th>Speech match</th><th>Split/merge match</th><th>Nearest speech</th><th>RoughSync Δ</th><th>Canary Δ</th><th>Original</th><th>Proposed</th><th>Applied</th><th>CPS</th><th>Review reason</th></tr></thead>
                   <tbody id="rows"></tbody>
                 </table>
                 <div class="empty" id="empty" hidden>No cues match this filter.</div>
@@ -1652,6 +1931,10 @@ internal static class Program
               return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0") + "." + String(milli).padStart(3, "0");
             };
             const formatRatio = value => value === null || value === undefined ? "—" : (Number(value) * 100).toFixed(0) + "%";
+            const formatDelta = value => value === null || value === undefined ? "—" :
+              (Number(value) > 0 ? "+" : "") + Number(value).toFixed(0) + " ms";
+            const formatDistance = value => value === null || value === undefined ? "—" :
+              Number(value).toFixed(2) + " s";
             const addMetric = (label, value) => {
               const box = document.createElement("div"); box.className = "metric";
               const strong = document.createElement("strong"); strong.textContent = String(value);
@@ -1691,6 +1974,10 @@ internal static class Program
                 badge.className = "status" + ((cue.reviewReasons || []).length ? " flagged" : "");
                 badge.textContent = cue.status; status.append(badge);
                 cell(tr, "number", formatRatio(cue.heardRatio));
+                cell(tr, "number", formatRatio(cue.normalizedSpeechMatchRatio));
+                cell(tr, "number", formatDistance(cue.nearestSpeechWordDistanceSeconds));
+                cell(tr, "number", formatDelta(cue.roughSyncBaselineStartDeltaMilliseconds));
+                cell(tr, "number", formatDelta(cue.canaryLocalStartDeltaMilliseconds));
                 cell(tr, "time", formatTime(cue.originalStart) + " → " + formatTime(cue.originalEnd));
                 cell(tr, "time", formatTime(cue.proposedStart) + " → " + formatTime(cue.proposedEnd));
                 cell(tr, "time", formatTime(cue.appliedStart) + " → " + formatTime(cue.appliedEnd));
@@ -1758,7 +2045,7 @@ internal static class Program
         var path = Path.Combine(outputRoot, "batch-report.json");
         var data = new
         {
-            schemaVersion = 3,
+            schemaVersion = 4,
             application = $"Subtitle Sync Center v{Version}",
             basedOn = $"Subtitle Edit {UpstreamVersion} Improve Time Codes GUI algorithms",
             generatedAtUtc = DateTimeOffset.UtcNow,
@@ -1904,6 +2191,10 @@ internal static class Program
     {
         var tests = new List<(string Name, Action Test)>
         {
+            ("Split/merged transcript tokens are recognized without changing subtitle text", TestSplitMergeSpeechMatch),
+            ("Nearest transcript-word distance is measured against cue timing", TestNearestSpeechDistance),
+            ("Weak speech evidence holds only large unconfirmed-by-ASR moves", TestWeakSpeechEvidenceGate),
+            ("Suspicious short alignments are flagged without forcing duration changes", TestShortAlignmentCandidate),
             ("English locale suffix", () => AssertCandidate("Show.S01E01.en-US.srt", "Show.S01E01", true, false, false, false, "en-US")),
             ("Regional English locale suffix", () => AssertCandidate("Show.S01E01.en-AU.srt", "Show.S01E01", true, false, false, false, "en-AU")),
             ("English SDH suffix", () => AssertCandidate("Show.S01E02.eng.sdh.srt", "Show.S01E02", true, false, false, true, "eng")),
@@ -2304,6 +2595,57 @@ internal static class Program
             throw new InvalidOperationException("Zero or unknown audio offsets should not add an audio filter.");
     }
 
+
+    private static void TestSplitMergeSpeechMatch()
+    {
+        var subtitleOne = TokenizeSpeechText("Kickpuncher!");
+        var transcriptTwo = TokenizeSpeechText("Kick puncher");
+        var subtitleTwo = TokenizeSpeechText("Red shoe");
+        var transcriptOne = TokenizeSpeechText("Redshoe.");
+        if (CalculateFlexibleTokenMatchRatio(subtitleOne, transcriptTwo) < 0.999 ||
+            CalculateFlexibleTokenMatchRatio(subtitleTwo, transcriptOne) < 0.999)
+            throw new InvalidOperationException("Exact one-to-two and two-to-one token splits were not recognized.");
+
+        var mismatch = CalculateFlexibleTokenMatchRatio(
+            TokenizeSpeechText("Professor Hot Stuff"), TokenizeSpeechText("Completely different words"));
+        if (mismatch > 0.34)
+            throw new InvalidOperationException("Unrelated speech text received an unexpectedly high split/merge match ratio.");
+    }
+
+    private static void TestNearestSpeechDistance()
+    {
+        var words = new[]
+        {
+            new SpeechToTextCheck.HeardWord("hello", 1.0, 1.2),
+            new SpeechToTextCheck.HeardWord("world", 2.0, 2.2),
+        };
+        var overlapping = GetNearestSpeechDistanceSeconds(words, 1.1, 1.4);
+        var separated = GetNearestSpeechDistanceSeconds(words, 3.0, 3.2);
+        if (overlapping is null || Math.Abs(overlapping.Value) > 0.0001 ||
+            separated is null || Math.Abs(separated.Value - 0.8) > 0.0001)
+            throw new InvalidOperationException("Nearest transcript-word distance is incorrect.");
+    }
+
+    private static void TestWeakSpeechEvidenceGate()
+    {
+        if (!ShouldHoldWeakSpeechMove(0.0, 0.0, 6.0, 0.75, true, false))
+            throw new InvalidOperationException("A large move without nearby transcript evidence was not held.");
+        if (ShouldHoldWeakSpeechMove(0.0, 0.9, 6.0, 0.75, true, false) ||
+            ShouldHoldWeakSpeechMove(0.0, 0.0, 1.0, 0.75, true, false) ||
+            ShouldHoldWeakSpeechMove(0.0, 0.0, 6.0, 0.25, true, false) ||
+            ShouldHoldWeakSpeechMove(0.0, 0.0, 6.0, 0.75, false, false) ||
+            ShouldHoldWeakSpeechMove(0.0, 0.0, 6.0, 0.75, true, true))
+            throw new InvalidOperationException("The weak-evidence hold activated without all required conditions.");
+    }
+
+    private static void TestShortAlignmentCandidate()
+    {
+        if (!IsShortAlignmentCandidate(1.0, 0.4, true) ||
+            IsShortAlignmentCandidate(0.6, 0.4, true) ||
+            IsShortAlignmentCandidate(1.0, 0.7, true) ||
+            IsShortAlignmentCandidate(1.0, 0.4, false))
+            throw new InvalidOperationException("Short-alignment candidate detection did not respect its conservative limits.");
+    }
 
     private static void TestFrameSnapping()
     {

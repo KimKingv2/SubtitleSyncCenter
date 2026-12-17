@@ -1,4 +1,4 @@
-# Subtitle Sync Center v0.2.8
+# Subtitle Sync Center v0.2.9
 
 **English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.4.0.
 
@@ -11,13 +11,22 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - **More accurate reports:** changed-cue counts are calculated after the upstream spacing settlement, and interrupted episodes receive a `cancelled` checkpoint status.
 - **Cache safety:** bumped the transcript cache schema and included the relative audio/video start offset in the cache key.
 
+## v0.2.9 Speech-evidence guard and cue-level diagnostics
+
+- A normal Canary move is held at Subtitle Edit's fallback when multiple weak-evidence signals agree: upstream speech match below 0.35, split/merge-aware token match below 0.35, nearest Parakeet word more than 5 seconds away, and local Canary movement at least 500 ms. The cue remains in the output at its conservative fallback position and is explicitly marked for review.
+- The independent token matcher accepts exact one-to-three token splits/merges such as `Kickpuncher` versus `Kick puncher`. It is report-side evidence only: original subtitle text and the upstream aligner inputs are unchanged.
+- RoughSync measurements are retained even when the measured offset is below the MaxShift application threshold. Reports distinguish unavailable, measured-but-not-applied, and applied decisions.
+- Per-cue reports now separate RoughSync baseline movement, Canary-local movement, final applied movement, transcript distance, and split/merge-aware match ratio.
+- Suspicious short alignment candidates are identified for review instead of being silently duration-expanded. JSON report schema is now 4; the offline review page includes the additional evidence columns.
+- The existing final 100 ms advance, saved MaxShift setting, minimum gap, and Subtitle Edit upstream alignment classes are unchanged. Four new regressions bring the packaged self-test gate to 44 tests.
+
 ## v0.2.8 Fix application install-path variable collision
 
-- The v0.2.7 Mac build successfully compiled the ARM64 UI and companion executable and passed all 40 packaged self-tests. However, the install phase reported `src/ui/bin` as the application folder instead of `~/Applications/SubtitleSyncCenter-v0.2.8/`.
+- The v0.2.7 Mac build successfully compiled the ARM64 UI and companion executable and passed all 40 packaged self-tests. However, the install phase reported `src/ui/bin` as the application folder instead of `~/Applications/SubtitleSyncCenter-v0.2.9/`.
 - Root cause: the workspace-isolation loop reused the global `OUTPUT_DIR` variable as its loop variable. The final iteration left it pointing to the UI project's `bin/` directory, so the installer moved the staged application into the build workspace and moved the previous UI output folder to a backup.
 - v0.2.8 uses a dedicated `CHECK_DIR` loop variable and a separate `APP_INSTALL_DIR`. Immediately before installation it verifies the exact expected Applications path and refuses any destination inside the temporary build workspace.
 - The v0.2.7 ARM64 compile and 40/40 self-test results remain valid. v0.2.8 retains the proven headless Avalonia XAML exclusion and source-cache fallback chain, now including v0.2.7.
-- **Validation boundary:** the corrected installation path still requires a complete Mac build run. The expected final path is `~/Applications/SubtitleSyncCenter-v0.2.8/`.
+- **Validation boundary:** the corrected installation path still requires a complete Mac build run. The expected final path is `~/Applications/SubtitleSyncCenter-v0.2.9/`.
 
 ## v0.2.7 Exclude unused desktop Styles.axaml from XAML compilation
 
@@ -115,8 +124,8 @@ The v0.1 Canary model download alone is not enough: Parakeet is the independent 
 1. Unzip this package.
 2. Double-click `build.command`.
 3. Accept the per-user .NET 10 SDK installation if needed.
-4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 40 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.8/`.
-5. Double-click the generated `run.command` in that folder. v0.2.8 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.8/`; it does not overwrite them.
+4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 44 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.9/`.
+5. Double-click the generated `run.command` in that folder. v0.2.9 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.9/`; it does not overwrite them.
 6. Choose the media folder. Review the match and audio-track preview.
 7. Choose all matched episodes or a single episode; then choose how existing generated files and transcript cache should be handled.
 8. Select CrispASR, Parakeet and Canary files when they are not auto-detected.
