@@ -1,0 +1,36 @@
+
+# macOS
+.DS_Store
+
+# .NET build outputs
+**/bin/
+**/obj/
+**/publish/
+**/artifacts/
+**/build-work/
+
+# Runtime cache and logs
+**/.cache/
+**/Logs/
+*.log
+
+# Local ML models and generated audio
+**/models/
+**/Models/
+*.onnx
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.wav
+
+# Local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# IDE files
+*.user
+*.suo

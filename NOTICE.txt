@@ -1,0 +1,11 @@
+Subtitle Sync Center v0.2.3
+
+This companion tool references and reuses public timing/alignment classes from:
+Subtitle Edit v5.4.0
+https://github.com/SubtitleEdit/subtitleedit/tree/v5.4.0
+
+Upstream author: Nikolaj Olsson
+Upstream license: MIT License (see the upstream repository's LICENSE file).
+
+This package does not include Subtitle Edit source code, CrispASR binaries, or model weights.
+The build script downloads the pinned upstream source and builds against it locally.

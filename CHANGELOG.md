@@ -1,0 +1,35 @@
+# Changelog
+
+## v0.2.3
+
+- Fixed the `ParsedSubtitleCandidate` constructor call argument order that caused CS1503 errors in v0.2.2.
+- Strengthened candidate parsing tests for English, Forced, and SDH metadata field positions.
+- Isolated the companion project build workspace from the existing v0.2.1 source-cache tool folder. The upstream Subtitle Edit 5.4.0 source remains reusable without overwriting the earlier companion project.
+- 40 self-tests remain the build gate; Mac compile and execution are still required.
+
+
+## v0.2.2
+
+- Replaced full video-basename subtitle matching with the ordinary `SxxEyy` one-to-one episode index used by FRAME Cinema MKV Batch's folder-pairing workflow.
+- Canonicalizes season/episode numbers and rejects missing, repeated, malformed or ambiguous episode identifiers.
+- Searches subtitle files recursively in the selected media folder; when no English match is found, launcher offers a separate subtitle-root picker. Added `--subtitle-root` for CLI use.
+- Keeps English/non-English suffix validation, forced/SDH handling and conservative duplicate blocking after the episode-key match.
+- Added ten regression self-tests for episode-key extraction/normalization, different basenames, separators, other-language candidates, duplicate subtitles, unique untagged subtitles and safe separate-root retry prompting.
+
+
+## v0.2.1
+
+- Fixed a critical timeline issue: detect audio/video stream start-time differences and preserve them in the extracted WAV by padding delayed audio or trimming audio that begins before the video timeline.
+- Include the detected offset in reports and Parakeet cache keys; invalidate older transcript cache entries.
+- Register legacy code-page encodings and load Subtitle Edit settings before using its subtitle format APIs. Inherit the GUI's saved max-shift, minimum gap, display-duration, CPS, Adjust Start/End and frame-mode preferences unless a CLI override is supplied. Reuse the upstream frame-snapping method when the GUI is in frame mode. Refuse to process while the GUI's unsupported Isolate Speech stage is enabled; reject implausibly large A/V offsets during preflight and keep child-process pipes draining if log writes fail.
+- Reconcile the cue gaps again after the final global advance so clamping at time zero cannot create a new overlap; in frame mode, snap again after the advance so the saved file remains frame-aligned. Added tests for these cases, for calculating A/V start offsets and for tolerant FFprobe start-time parsing.
+- Count changed cues after timing settlement and record the interrupted episode as `cancelled` in the batch checkpoint.
+- Added audio-offset, extreme-offset, and frame-snapping self-tests and unique backup folder names. Bumped JSON report schema to 3 to record the inherited alignment switches; made temporary subtitle writes clean up on failure.
+
+## v0.2.0
+
+- Added preflight scan, conservative English subtitle/audio pairing, and sequential full-batch mode.
+- Added Parakeet transcript cache with model/input fingerprinting, atomic writes, resumable batch checkpoints, and safe output backups.
+- Added per-cue JSON diagnostics plus an offline HTML review page with filters and search.
+- Added audio language safeguards, natural ordering, subtitle encoding detection through Subtitle Edit core, and 20 local self-tests.
+- Reused the official Subtitle Edit v5.4.0 timing pipeline without reimplementing its alignment algorithms.
