@@ -1,4 +1,4 @@
-# Subtitle Sync Center v0.2.6
+# Subtitle Sync Center v0.2.7
 
 **English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.4.0.
 
@@ -11,11 +11,19 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - **More accurate reports:** changed-cue counts are calculated after the upstream spacing settlement, and interrupted episodes receive a `cancelled` checkpoint status.
 - **Cache safety:** bumped the transcript cache schema and included the relative audio/video start offset in the cache key.
 
+## v0.2.7 Exclude unused desktop Styles.axaml from XAML compilation
+
+- The actual v0.2.6 Mac build still failed with Avalonia `AVLN2000` even after the workspace copy was replaced with a valid empty `<Styles />` document. This confirms that changing the file contents is not a reliable fix for this headless build.
+- The upstream desktop application's `ConfigureApplication()` loads `Styles.axaml` as an app-level visual override. Subtitle Sync Center does not launch that desktop application; it references the UI assembly only for subtitle timing/alignment classes.
+- v0.2.7 now makes a workspace-local copy of `src/ui/UI.csproj` and adds `<AvaloniaXaml Remove="Styles.axaml" />`. This prevents Avalonia's XAML compiler from processing the unused desktop-only file at all.
+- The original `Styles.axaml`, upstream `UI.csproj`, source cache and all other timing/alignment code remain unchanged. The workspace project file is materialized locally; the existing per-project `obj/` and `bin/` isolation is retained.
+- **Validation boundary:** the new item-level exclusion is a targeted build correction, not yet accepted. A real Mac ARM64 Publish and all 40 packaged self-tests must pass before installation.
+
 ## v0.2.6 Headless Avalonia styles isolation
 
 - The v0.2.5 Mac ARM64 run confirmed that `LibSE` and `LibUiLogic` build successfully, but the UI build still fails with `AVLN2000` at `src/ui/Styles.axaml` after the BOM-only normalization. The BOM hypothesis was therefore not accepted as the root-cause fix.
 - Upstream `src/ui/Program.cs` loads `Styles.axaml` as an app-level visual style override only when the Subtitle Edit Avalonia desktop application starts. Subtitle Sync Center is a console CLI: its entry point loads settings and runs the timing pipeline, but does not initialize the upstream desktop application.
-- v0.2.6 validates the original source file as UTF-8, well-formed XML, and the expected Avalonia `Styles` root. It then replaces only the workspace copy with a minimal empty `Styles` resource at the same URI. The reusable upstream source cache is never modified, and the `LibSE` / `LibUiLogic` timing/alignment source remains unchanged.
+- The v0.2.6 Mac build still failed with `AVLN2000` after replacing only the workspace copy with a minimal empty `Styles` resource. This workaround is superseded by v0.2.7, which excludes the unused XAML item instead of altering its contents.
 - Corrects the executable's internal version constant to v0.2.6. Retains isolated `obj/` / `bin/` outputs and the 40-test pre-install gate.
 - **Validation boundary:** this is a targeted headless-build workaround, not yet accepted. A real Mac ARM64 Publish and all 40 packaged self-tests must pass before installation.
 
@@ -99,8 +107,8 @@ The v0.1 Canary model download alone is not enough: Parakeet is the independent 
 1. Unzip this package.
 2. Double-click `build.command`.
 3. Accept the per-user .NET 10 SDK installation if needed.
-4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 40 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.6/`.
-5. Double-click the generated `run.command` in that folder. v0.2.6 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.6/`; it does not overwrite them.
+4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 40 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.7/`.
+5. Double-click the generated `run.command` in that folder. v0.2.7 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.7/`; it does not overwrite them.
 6. Choose the media folder. Review the match and audio-track preview.
 7. Choose all matched episodes or a single episode; then choose how existing generated files and transcript cache should be handled.
 8. Select CrispASR, Parakeet and Canary files when they are not auto-detected.
