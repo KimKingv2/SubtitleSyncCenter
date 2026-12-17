@@ -124,7 +124,7 @@ The v0.1 Canary model download alone is not enough: Parakeet is the independent 
 1. Unzip this package.
 2. Double-click `build.command`.
 3. Accept the per-user .NET 10 SDK installation if needed.
-4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 44 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.9/`.
+4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.8, v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 44 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.9/`.
 5. Double-click the generated `run.command` in that folder. v0.2.9 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.9/`; it does not overwrite them.
 6. Choose the media folder. Review the match and audio-track preview.
 7. Choose all matched episodes or a single episode; then choose how existing generated files and transcript cache should be handled.
