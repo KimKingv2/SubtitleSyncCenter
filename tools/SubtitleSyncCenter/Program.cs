@@ -1468,7 +1468,7 @@ internal static class Program
     private static string[] TokenizeSpeechText(string text)
     {
         var plainText = HtmlUtil.RemoveHtmlTags(text ?? string.Empty, true);
-        return Regex.Matches(plainText, @"[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
+        return Regex.Matches(plainText, @"[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*")
             .Cast<Match>()
             .Select(match => NormalizeSpeechToken(match.Value))
             .Where(token => token.Length > 0)
