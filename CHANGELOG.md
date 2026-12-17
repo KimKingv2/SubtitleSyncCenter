@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.10
+
+- Replace the unconditional final 100 ms advance with an explicit launcher choice after the normal alignment settings. The safe default is disabled (0 ms); the user may opt into a 100 ms global advance when playback demonstrates a consistent late offset.
+- Change the CLI default for `--advance-ms` from 100 to 0. Explicit `--advance-ms 100` remains supported.
+- When the optional advance is disabled, skip the extra post-advance frame snap so the final stage preserves the timestamps produced by the ordinary alignment/settlement/frame-snap pipeline.
+- Add a regression test ensuring a disabled final advance does not change already-aligned timestamps. The packaged self-test gate increases from 44 to 45.
+- Keep the final advance recorded in each JSON report so the chosen mode remains auditable.
+
+
 ## v0.2.9
 
 - Add a conservative app-layer evidence gate: a normal Canary move is held at the Subtitle Edit fallback when the upstream speech match is below 0.35, the split/merge-aware transcript check is also below 0.35, the nearest Parakeet word is more than 5 seconds away, and the local Canary move is at least 500 ms. The cue is explicitly flagged for human review; this does not change Subtitle Edit's upstream status thresholds.

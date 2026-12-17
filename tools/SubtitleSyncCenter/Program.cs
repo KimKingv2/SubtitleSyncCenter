@@ -13,7 +13,7 @@ namespace SubtitleSyncCenter;
 
 internal static class Program
 {
-    private const string Version = "0.2.9";
+    private const string Version = "0.2.10";
     private const string UpstreamVersion = "5.4.0";
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -246,13 +246,13 @@ internal static class Program
         Console.WriteLine("Timing options:");
         Console.WriteLine("  --language en                   English only (default: en)");
         Console.WriteLine("  --max-shift <seconds>           Per-line correction limit (default: Subtitle Edit setting)");
-        Console.WriteLine("  --advance-ms 100                Move completed subtitles earlier by 100ms");
+        Console.WriteLine("  --advance-ms 100                Optional final global advance of 100ms (default: 0 / disabled)");
         Console.WriteLine("  --min-gap-ms <ms>               Minimum gap (default: Subtitle Edit setting)");
         Console.WriteLine("  --min-duration-ms <ms>          Minimum display duration (default: Subtitle Edit setting)");
         Console.WriteLine("  --max-duration-ms <ms>          Maximum display duration (default: Subtitle Edit setting; 0 disables)");
         Console.WriteLine("  --optimal-cps <cps>              Comfortable reading speed (default: Subtitle Edit setting)");
         Console.WriteLine("  --maximum-cps <cps>              Maximum reading speed (default: Subtitle Edit setting)");
-        Console.WriteLine("  Adjust Start/End and frame-mode snapping follow saved Subtitle Edit preferences. In frame mode, the final advance is rounded to a whole frame when needed.");
+        Console.WriteLine("  Adjust Start/End and frame-mode snapping follow saved Subtitle Edit preferences. A non-zero final advance is rounded to a whole frame in frame mode when needed.");
         Console.WriteLine("  Processing stops if the GUI's unsupported Isolate Speech option is enabled.");
         Console.WriteLine("  --vad-model <path>              Optional Silero VAD model");
         Console.WriteLine("  --self-test                     Run local matching, audio-timeline, and timing self-tests");
@@ -308,7 +308,7 @@ internal static class Program
         var planOnly = flags.Contains("--plan-only");
         if (isSelfTest)
         {
-            return new Config("", null, null, null, null, "en", 0.5, 100, 24, 1000, 8000, 15, 25,
+            return new Config("", null, null, null, null, "en", 0.5, 0, 24, 1000, 8000, 15, 25,
                 true, true, 0, null, false, true, false, true);
         }
 
@@ -331,7 +331,7 @@ internal static class Program
             throw new InvalidOperationException("Subtitle Edit's saved 'Isolate Speech' option is enabled, but this release does not include that preprocessing stage. Turn it off in Subtitle Edit > Tools > Improve Time Codes before running this batch tool; continuing without it would not match the GUI workflow.");
         }
         var maxShift = GetDouble("--max-shift", Math.Clamp(seTiming.MaxShiftSeconds, 0.1, 10.0));
-        var advance = GetInt("--advance-ms", 100);
+        var advance = GetInt("--advance-ms", 0);
         var minGap = GetInt("--min-gap-ms", seGeneral.MinimumBetweenLines.GetMilliseconds());
         var minDuration = GetInt("--min-duration-ms", seGeneral.SubtitleMinimumDisplayMilliseconds);
         var maxDuration = GetInt("--max-duration-ms", seGeneral.SubtitleMaximumDisplayMilliseconds);
@@ -1641,10 +1641,12 @@ internal static class Program
         if (advanceMilliseconds != 0)
             SubtitleRetimer.Settle(original, placements, minGapSeconds);
 
-        // Frame mode must remain frame-aligned after the requested global advance too.
+        // Frame mode must remain frame-aligned after a requested non-zero global advance too.
         // At non-integral frame shifts (e.g. 100 ms at 23.976 fps), the effective advance
         // is necessarily rounded to the nearest frame rather than leaving every cue off-grid.
-        if (frameMode)
+        // When advance is disabled, do not perform a second snap here: the normal upstream
+        // frame-mode snap has already run before this optional final stage.
+        if (frameMode && advanceMilliseconds != 0)
             SubtitleRetimer.SnapToFrames(original, placements, frameRate, minGapSeconds);
 
         return placements;
@@ -2234,6 +2236,7 @@ internal static class Program
             ("Subtitle Edit frame-mode snapping is preserved", TestFrameSnapping),
             ("Global advance does not leave a new overlap at time zero", TestGlobalAdvanceOverlap),
             ("Global advance remains frame-aligned in frame mode", TestGlobalAdvanceFrameMode),
+            ("Disabled global advance preserves aligned timestamps", TestGlobalAdvanceDisabled),
             ("Natural episode ordering", TestNaturalSort),
         };
 
@@ -2693,6 +2696,36 @@ internal static class Program
             if (Math.Abs(cue.StartSeconds * 25.0 - Math.Round(cue.StartSeconds * 25.0)) > 0.0001 ||
                 Math.Abs(cue.EndSeconds * 25.0 - Math.Round(cue.EndSeconds * 25.0)) > 0.0001)
                 throw new InvalidOperationException("The final global advance left a cue off the frame grid.");
+        }
+    }
+
+    private static void TestGlobalAdvanceDisabled()
+    {
+        var original = new[]
+        {
+            new SubtitleRetimer.Line("A", 1.0, 1.8),
+            new SubtitleRetimer.Line("B", 2.0, 2.8),
+        };
+        var aligned = new[]
+        {
+            new SubtitleRetimer.Placement(1.03, 1.77, true),
+            new SubtitleRetimer.Placement(2.02, 2.83, true),
+        };
+
+        var final = ApplyFinalAdvanceAndReconcile(original, aligned, 0, false, 25.0, 0.024);
+        for (var i = 0; i < aligned.Length; i++)
+        {
+            if (Math.Abs(final[i].StartSeconds - aligned[i].StartSeconds) > 0.000001 ||
+                Math.Abs(final[i].EndSeconds - aligned[i].EndSeconds) > 0.000001)
+                throw new InvalidOperationException("A disabled final advance changed an AI-aligned cue timestamp.");
+        }
+
+        var frameMode = ApplyFinalAdvanceAndReconcile(original, aligned, 0, true, 25.0, 0.024);
+        for (var i = 0; i < aligned.Length; i++)
+        {
+            if (Math.Abs(frameMode[i].StartSeconds - aligned[i].StartSeconds) > 0.000001 ||
+                Math.Abs(frameMode[i].EndSeconds - aligned[i].EndSeconds) > 0.000001)
+                throw new InvalidOperationException("A disabled final advance performed an extra frame snap.");
         }
     }
 

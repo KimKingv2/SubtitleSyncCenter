@@ -1,4 +1,4 @@
-# Subtitle Sync Center v0.2.9
+# Subtitle Sync Center v0.2.10
 
 **English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.4.0.
 
@@ -10,6 +10,13 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - **Encoding/bootstrap parity:** explicitly registers legacy code pages and loads Subtitle Edit user settings before using its subtitle format classes. Unless explicitly overridden on the command line, timing values and the Adjust Start/End switches now inherit the saved Subtitle Edit GUI preferences rather than using separate hard-coded defaults. On macOS these are read from `~/Library/Application Support/Subtitle Edit/Settings.json`; this utility loads them for the run and does not save or modify that file.
 - **More accurate reports:** changed-cue counts are calculated after the upstream spacing settlement, and interrupted episodes receive a `cancelled` checkpoint status.
 - **Cache safety:** bumped the transcript cache schema and included the relative audio/video start offset in the cache key.
+
+## v0.2.10 Optional final global advance
+
+- The launcher now asks whether to apply a final 100 ms global advance after AI alignment. The safe default is **off (0 ms)**; choose the 100 ms option only when playback confirms a consistent late offset.
+- The CLI default is also 0 ms. Explicit `--advance-ms 100` retains the optional 100 ms behavior; `--advance-ms 0` disables it.
+- When disabled, the optional final stage does not apply a second frame snap. The ordinary upstream frame-mode snap and cue-spacing settlement still run as before.
+- Add a regression test proving disabled final advance preserves the aligned cue timestamps. The packaged self-test gate is now 45 tests.
 
 ## v0.2.9 Speech-evidence guard and cue-level diagnostics
 
@@ -94,7 +101,7 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 6. The GUI's conservative default is preserved: confirmed moves are applied; `LargeMoveUnconfirmed` and `DisputedBySpeech` remain at their fallback positions and are flagged for review.
 7. The v0.2.9 app-level evidence gate additionally holds only a confirmed Canary move when upstream speech match and the independent split/merge-aware match are both below 0.35, the nearest Parakeet word is more than 5 seconds away, and the Canary-local movement is at least 500 ms. The held cue stays at its Subtitle Edit fallback and is flagged for human review. Exact one-to-three token split/merge checks (such as `Kickpuncher` / `Kick puncher`) improve diagnostics without changing subtitle text or the upstream aligner input.
 8. Suspicious short alignment candidates are flagged for review; no automatic duration expansion is applied. The report separates RoughSync baseline movement, Canary-local movement, and final movement. RoughSync measurements below the application threshold are retained and clearly marked as not applied.
-9. Subtitle Edit `SubtitleRetimer.Settle` preserves cue spacing. When Subtitle Edit is in frame mode, the upstream `SubtitleRetimer.SnapToFrames` is also applied at the saved frame rate. The requested final 100 ms advance is then applied. The app re-checks spacing after the global move so clamping a cue at time zero cannot introduce a new overlap. In frame mode it snaps again after that move; at frame rates where 100 ms is not a whole number of frames, the effective advance is rounded to the nearest frame so the final file remains frame-aligned.
+9. Subtitle Edit `SubtitleRetimer.Settle` preserves cue spacing. When Subtitle Edit is in frame mode, the upstream `SubtitleRetimer.SnapToFrames` is also applied at the saved frame rate. The launcher then offers an optional final global advance of 100 ms; it is disabled by default. Only when a non-zero advance is selected does the app re-check spacing after the global move and re-snap in frame mode; at frame rates where 100 ms is not a whole number of frames, the effective advance is rounded to the nearest frame so the final file remains frame-aligned.
 10. The app writes a new subtitle and detailed JSON report.
 
 The upstream retimer's default small-window strategy is kept. Parakeet speech-to-text evidence is intentionally always enabled because it is the source for whole-file drift analysis and cue validation. The saved GUI `Isolate Speech` option is checked; processing refuses to start while that option is enabled, rather than silently omitting an active GUI stage. The app does not launch concurrent episode jobs, because that could multiply model memory use and destabilize a Mac with limited RAM.
@@ -126,8 +133,8 @@ The v0.1 Canary model download alone is not enough: Parakeet is the independent 
 1. Unzip this package.
 2. Double-click `build.command`.
 3. Accept the per-user .NET 10 SDK installation if needed.
-4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.8, v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 44 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.9/`.
-5. Double-click the generated `run.command` in that folder. v0.2.9 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.9/`; it does not overwrite them.
+4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.9, v0.2.8, v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 45 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.10/`.
+5. Double-click the generated `run.command` in that folder. v0.2.10 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.10/`; it does not overwrite them.
 6. Choose the media folder. Review the match and audio-track preview.
 7. Choose all matched episodes or a single episode; then choose how existing generated files and transcript cache should be handled.
 8. Select CrispASR, Parakeet and Canary files when they are not auto-detected.
@@ -160,7 +167,7 @@ Useful options:
 - `--audio-stream-index 2` explicitly selects an ffprobe stream index for every episode in the run.
 - `--overwrite` backs up existing generated output/report files before replacement.
 - `--no-cache` disables Parakeet transcript reuse.
-- `--advance-ms 100` advances the final subtitle by 100 ms (default).
+- `--advance-ms 100` optionally advances the final subtitle by 100 ms. The default is `0` (disabled); the graphical launcher asks before enabling the 100 ms shift.
 - `--max-shift`, `--min-gap-ms`, `--min-duration-ms`, `--max-duration-ms`, `--optimal-cps`, and `--maximum-cps` are optional overrides. When omitted, the tool uses the corresponding saved Subtitle Edit preferences, including the GUI's Adjust Start/End switches.
 - `--self-test` runs pairing, audio-selection, audio-timeline-filter, and natural-sort self-tests without requiring models.
 

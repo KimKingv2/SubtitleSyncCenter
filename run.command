@@ -123,6 +123,21 @@ return item 1 of picked
 APPLESCRIPT
 )"
 
+ADVANCE_CHOICE="$(osascript <<'APPLESCRIPT' 2>/dev/null || true
+set picked to display dialog "AI 字幕校正完成後，是否還要將整份字幕整體提前 0.1 秒？預設不提前；只有在實際播放確認字幕普遍偏晚時才建議開啟。" with title "整體時間微調" buttons {"不整體提前", "整體提前 0.1 秒"} default button "不整體提前"
+return button returned of picked
+APPLESCRIPT
+)"
+ADVANCE_MS=0
+if [ "$ADVANCE_CHOICE" = "整体提前 0.1 秒" ] || [ "$ADVANCE_CHOICE" = "整體提前 0.1 秒" ]; then
+  ADVANCE_MS=100
+fi
+if [ "$ADVANCE_MS" -eq 100 ]; then
+  echo "Final global advance: 100 ms earlier."
+else
+  echo "Final global advance: disabled (0 ms)."
+fi
+
 CRISP="$(find "$HOME/Library/Application Support" "$HOME/.cache" -type f \( -name 'crispasr' -o -name 'crispasr-*' \) -perm -111 -print -quit 2>/dev/null || true)"
 if [ -z "$CRISP" ]; then CRISP="$(choose_file "Choose the CrispASR executable used by Subtitle Edit")"; fi
 if [ -z "$CRISP" ] || [ ! -x "$CRISP" ]; then echo "CrispASR executable was not selected or is not executable."; pause_and_exit 1; fi
@@ -144,7 +159,7 @@ ARGS=(
   --parakeet-model "$PARAKEET"
   --aligner-model "$CANARY"
   --language en
-  --advance-ms 100
+  --advance-ms "$ADVANCE_MS"
   --max-episodes "$MAX_EPISODES"
 )
 if [ -n "$SUBTITLE_ROOT" ]; then ARGS+=(--subtitle-root "$SUBTITLE_ROOT"); fi
@@ -152,7 +167,7 @@ if [ -n "$VAD" ]; then ARGS+=(--vad-model "$VAD"); fi
 if [[ "$OVERWRITE_CHOICE" == "Back up and replace existing outputs"* ]]; then ARGS+=(--overwrite); fi
 if [[ "$CACHE_CHOICE" == "Disable transcript cache"* ]]; then ARGS+=(--no-cache); fi
 
-printf '\nStarting Subtitle Sync Center v0.2.9...\n\n'
+printf '\nStarting Subtitle Sync Center v0.2.10...\n\n'
 if "$BIN" "${ARGS[@]}"; then
   STATUS=0
 else
