@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.6
+
+- Replace only the workspace copy of `src/ui/Styles.axaml` with a minimal valid Avalonia `Styles` resource for the headless CLI build. The source file is first validated as UTF-8, well-formed XML, and the expected root; the reusable source cache is not modified.
+- Rationale: v0.2.5's real Mac build still failed with AVLN2000 after BOM normalization. Upstream loads `Styles.axaml` only when the desktop Avalonia application starts; this console CLI does not start that application and does not use its app-level visual styles.
+- Preserve the original Subtitle Edit timing/alignment source, isolated `obj/` / `bin/` outputs, and all 40 self-tests as the pre-install gate.
+- Correct the program's internal version string to 0.2.6. Mac ARM64 Publish and 40/40 tests remain unverified until run on the user's Mac.
+
 ## v0.2.5
 
 - Normalize the UTF-8 BOM from Subtitle Edit v5.4.0 `src/ui/Styles.axaml` in a workspace-local copy before Avalonia compilation; validate UTF-8 and the `<Styles>` root, and leave the reusable source-cache file unchanged.
