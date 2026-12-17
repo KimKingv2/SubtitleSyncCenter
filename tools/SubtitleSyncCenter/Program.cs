@@ -13,7 +13,7 @@ namespace SubtitleSyncCenter;
 
 internal static class Program
 {
-    private const string Version = "0.2.11";
+    private const string Version = "0.2.12";
     private const string UpstreamVersion = "5.4.0";
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -150,6 +150,19 @@ internal static class Program
         public string? RoughSyncDecision { get; init; }
         public int? WeakSpeechEvidenceHeldLines { get; init; }
         public int? ShortAlignmentCandidates { get; init; }
+    }
+
+    private sealed record EpisodeStatusCounts(
+        int Completed,
+        int CompletedWithReview,
+        int Failed,
+        int Skipped,
+        int Blocked,
+        int NotSelected,
+        int Cancelled,
+        int Pending)
+    {
+        public int Successful => Completed + CompletedWithReview;
     }
 
     private sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError);
@@ -442,6 +455,7 @@ internal static class Program
                     "Processing was interrupted. A rerun can reuse a completed Parakeet transcript cache.",
                     episode.Audio, episode.AudioSelection, episode.AudioWarning, config.AdvanceMilliseconds, episode.AudioOffsetSeconds);
                 WriteBatchReport(outputRoot, reports, workLimit, processable.Count, config);
+                PrintBatchSummary(reports, workLimit, processable.Count, interrupted: true);
                 throw;
             }
             catch (Exception ex)
@@ -454,6 +468,7 @@ internal static class Program
         }
 
         WriteBatchReport(outputRoot, reports, workLimit, processable.Count, config);
+        PrintBatchSummary(reports, workLimit, processable.Count);
         Console.WriteLine("Batch report: " + Path.Combine(outputRoot, "batch-report.json"));
         Console.WriteLine("Original media and subtitle files were not modified.");
         return reports.Any(r => r.Status == "error") ? 4 : 0;
@@ -2086,6 +2101,57 @@ internal static class Program
         }
     }
 
+    private static EpisodeStatusCounts CountEpisodeStatuses(IEnumerable<string> statuses)
+    {
+        var values = statuses.ToArray();
+        int Count(string status) => values.Count(value =>
+            string.Equals(value, status, StringComparison.OrdinalIgnoreCase));
+
+        return new EpisodeStatusCounts(
+            Count("completed"),
+            Count("completed_with_review"),
+            Count("error"),
+            Count("skipped"),
+            Count("blocked"),
+            Count("not_selected"),
+            Count("cancelled"),
+            Count("pending"));
+    }
+
+    private static void PrintBatchSummary(
+        IReadOnlyCollection<EpisodeReport> reports,
+        int selectedEpisodes,
+        int processableEpisodes,
+        bool interrupted = false)
+    {
+        var counts = CountEpisodeStatuses(reports.Select(report => report.Status));
+        var attempted = counts.Successful + counts.Failed + counts.Skipped + counts.Cancelled;
+        var totalCues = reports.Sum(report => report.SubtitleLines);
+        var changedCues = reports.Sum(report => report.ChangedLines);
+        var reviewCues = reports.Sum(report => report.ReviewLines);
+        var failedCues = reports.Sum(report => report.FailedLines);
+
+        Console.WriteLine();
+        Console.WriteLine("============== 批次結果總結 ==============");
+        Console.WriteLine($"本次選取：{selectedEpisodes} / {processableEpisodes} 集可處理影片");
+        Console.WriteLine($"成功：{counts.Successful} 集（無待複核 {counts.Completed}，完成但需複核 {counts.CompletedWithReview}）");
+        Console.WriteLine($"失敗：{counts.Failed} 集");
+        Console.WriteLine($"跳過：{counts.Skipped} 集（已有輸出）");
+        Console.WriteLine($"預檢封鎖：{counts.Blocked} 集");
+        Console.WriteLine($"未選入本次批次：{counts.NotSelected} 集");
+        if (counts.Cancelled > 0 || counts.Pending > 0 || interrupted)
+        {
+            Console.WriteLine($"已取消：{counts.Cancelled} 集；尚未開始：{counts.Pending} 集");
+        }
+        Console.WriteLine($"本次已結束／中斷：{attempted} / {selectedEpisodes} 集");
+        Console.WriteLine($"字幕行統計：載入 {totalCues}，時間有變更 {changedCues}，需人工複核 {reviewCues}，對齊失敗 {failedCues}");
+        if (reviewCues > 0 || failedCues > 0)
+            Console.WriteLine("注意：需人工複核與單行對齊失敗是字幕行級統計，不等於整集處理失敗，兩者可能重疊。");
+        if (interrupted)
+            Console.WriteLine("批次因取消而中斷；尚未開始的集數會保留在 batch-report.json，之後可重新執行。");
+        Console.WriteLine("==========================================");
+    }
+
     private static bool IsUnderDirectory(string file, string directory)
     {
         var fullFile = Path.GetFullPath(file).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -2237,6 +2303,7 @@ internal static class Program
             ("Global advance does not leave a new overlap at time zero", TestGlobalAdvanceOverlap),
             ("Global advance remains frame-aligned in frame mode", TestGlobalAdvanceFrameMode),
             ("Disabled global advance preserves aligned timestamps", TestGlobalAdvanceDisabled),
+            ("Batch summary separates successful, failed, skipped and review episodes", TestBatchSummaryCounts),
             ("Natural episode ordering", TestNaturalSort),
         };
 
@@ -2739,6 +2806,28 @@ internal static class Program
         catch (InvalidDataException)
         {
             // Expected.
+        }
+    }
+
+    private static void TestBatchSummaryCounts()
+    {
+        var counts = CountEpisodeStatuses(new[]
+        {
+            "completed",
+            "completed_with_review",
+            "error",
+            "skipped",
+            "blocked",
+            "not_selected",
+            "cancelled",
+            "pending",
+        });
+
+        if (counts.Successful != 2 || counts.Completed != 1 || counts.CompletedWithReview != 1 ||
+            counts.Failed != 1 || counts.Skipped != 1 || counts.Blocked != 1 ||
+            counts.NotSelected != 1 || counts.Cancelled != 1 || counts.Pending != 1)
+        {
+            throw new InvalidOperationException("Batch episode statuses were not counted into the correct summary categories.");
         }
     }
 
