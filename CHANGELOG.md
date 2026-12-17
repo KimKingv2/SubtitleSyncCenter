@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.12
+
+- Print an end-of-batch summary: successful episodes (split into clean and completed-with-review), failed episodes, skipped existing outputs, preflight-blocked episodes, not-selected episodes, cancelled episodes, and pending episodes.
+- Include cue-level totals for loaded subtitle lines, changed timing lines, review lines, and aligner-failed lines. Explicitly distinguish cue-level failures from episode-level failures.
+- Print the same partial summary when cancellation interrupts a batch.
+- Add a batch-status counting regression test; the packaged self-test gate increases from 45 to 46.
+- Upgrade to an isolated v0.2.12 cache/workspace/install directory; reuse the accepted v0.2.11 Subtitle Edit source cache. Project-root launcher now hands off to the installed v0.2.12 app.
+
 ## v0.2.11
 
 - Allow the repository/project-root `run.command` to detect the installed `~/Applications/SubtitleSyncCenter-v0.2.11/` package and hand off to its launcher. The installed app's own launcher still runs its adjacent executable directly; no rebuild is required to use this updated source-tree entry point.
