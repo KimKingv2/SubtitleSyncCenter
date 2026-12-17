@@ -13,7 +13,7 @@ namespace SubtitleSyncCenter;
 
 internal static class Program
 {
-    private const string Version = "0.2.3";
+    private const string Version = "0.2.6";
     private const string UpstreamVersion = "5.4.0";
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
