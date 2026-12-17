@@ -10,10 +10,10 @@ PREVIOUS_V0_2_1_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.1
 BUILD_SOURCE_DIR="$BUILD_ROOT/build-work/SubtitleEdit-5.4.0"
 ARCHIVE="$BUILD_ROOT/subtitleedit-v5.4.0.tar.gz"
 OUTPUT_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.4"
-STAGE_DIR="$HOME/Applications/.SubtitleSyncCenter-v0.2.4-stage-$"
+STAGE_DIR="$HOME/Applications/.SubtitleSyncCenter-v0.2.4-stage-$$"
 
 printf '\nSubtitle Sync Center v0.2.4 | macOS Apple Silicon\n'
-printf 'This hotfix corrects subtitle-candidate metadata argument order and keeps the v0.2.1 source cache intact.\n\n'
+printf 'This build isolates all upstream MSBuild intermediates from previous source caches.\n\n'
 
 if [ "$(uname -m)" != "arm64" ]; then
   echo "This package targets native Apple Silicon (arm64). Open Terminal natively, not through Rosetta."
