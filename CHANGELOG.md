@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.8
+
+- Fix the v0.2.7 installer path collision. The workspace verification loop previously reused `OUTPUT_DIR` as its loop variable; after the final UI-project iteration, the variable pointed to `src/ui/bin`, so the staged application was installed inside the temporary build workspace instead of Applications.
+- Rename the loop variable to `CHECK_DIR` and use a dedicated `APP_INSTALL_DIR` for the application destination.
+- Add a pre-install safety guard that checks the exact expected path `~/Applications/SubtitleSyncCenter-v0.2.8/` and refuses to move the application anywhere inside the build workspace.
+- Preserve v0.2.7's successful ARM64 compile and 40/40 self-test gate, headless Avalonia XAML exclusion, isolated MSBuild directories, and source-cache reuse. Add v0.2.7 to the cache fallback chain.
+- Mac ARM64 Publish, 40/40 self-tests, and correct installation-path confirmation remain required for v0.2.8 acceptance.
+
 ## v0.2.7
 
 - The v0.2.6 real Mac build still failed with Avalonia `AVLN2000` after replacing the workspace Styles.axaml contents. Stop modifying the file payload; exclude the desktop-only XAML item from Avalonia compilation instead.
