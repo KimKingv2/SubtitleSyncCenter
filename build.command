@@ -120,7 +120,7 @@ done
 # for the pinned v5.4.0 Styles.axaml when its UTF-8 BOM is passed through this overlay.
 # Normalize only a workspace-local copy; never write to the reusable upstream source cache.
 STYLES_FILE="$BUILD_SOURCE_DIR/src/ui/Styles.axaml"
-STYLES_TEMP="$BUILD_SOURCE_DIR/src/ui/.Styles.axaml.utf8-$"
+STYLES_TEMP="$BUILD_SOURCE_DIR/src/ui/.Styles.axaml.utf8-$$"
 if [ ! -f "$STYLES_FILE" ]; then
   echo "Missing pinned Avalonia styles file: $STYLES_FILE"
   exit 1
