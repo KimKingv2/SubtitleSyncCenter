@@ -1,4 +1,4 @@
-Subtitle Sync Center v0.2.5
+Subtitle Sync Center v0.2.6
 
 This companion tool references and reuses public timing/alignment classes from:
 Subtitle Edit v5.4.0
