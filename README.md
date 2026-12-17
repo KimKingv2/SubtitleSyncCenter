@@ -137,6 +137,8 @@ The v0.1 Canary model download alone is not enough: Parakeet is the independent 
 
 ## Build and launch
 
+When using the GitHub project folder directly, you can double-click its top-level `run.command`: if v0.2.11 is already installed, it automatically hands off to `~/Applications/SubtitleSyncCenter-v0.2.11/run.command`. If the installed app is missing, run the project's `build.command` first.
+
 1. Unzip this package.
 2. Double-click `build.command`.
 3. Accept the per-user .NET 10 SDK installation if needed.
