@@ -25,7 +25,7 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - The previous overlay symlinked the entire upstream `src` directory, so MSBuild intermediates and reference assemblies were still shared with the older source cache. v0.2.4 creates a real local directory tree for `src`, symlinks individual upstream source/resource files, and excludes all existing `bin/` and `obj/` trees.
 - The build explicitly creates and verifies local, non-symlink `obj/` and `bin/` directories for `LibSE`, `LibUiLogic`, and `UI`. All reference assemblies and intermediate outputs are therefore generated and consumed inside the same v0.2.4 workspace.
 - The upstream Subtitle Edit source cache is read-only from this build's perspective. The script can reuse the v0.2.3 source cache or the original v0.2.1 cache, without cleaning or modifying either one.
-- v0.2.4 uses separate cache, workspace, staging, and installation directories. It installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.5/`.
+- v0.2.4 uses separate cache, workspace, staging, and installation directories. It installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.4/`.
 - **Validation boundary:** this source patch has passed shell/static workspace checks in the development environment, but the macOS ARM64 Publish and all 40 packaged tests must still pass on the user's Mac before v0.2.4 is accepted or installed.
 
 ## v0.2.3 build hotfix
