@@ -3,8 +3,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.dotnet:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$PATH"
-BUILD_ROOT="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.12"
+BUILD_ROOT="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.13"
 SOURCE_CACHE_DIR="$BUILD_ROOT/source-cache/SubtitleEdit-5.4.0"
+PREVIOUS_V0_2_12_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.12/source-cache/SubtitleEdit-5.4.0"
 PREVIOUS_V0_2_11_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.11/source-cache/SubtitleEdit-5.4.0"
 PREVIOUS_V0_2_10_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.10/source-cache/SubtitleEdit-5.4.0"
 PREVIOUS_V0_2_9_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.9/source-cache/SubtitleEdit-5.4.0"
@@ -17,10 +18,10 @@ PREVIOUS_V0_2_3_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.3
 PREVIOUS_V0_2_1_SOURCE_DIR="$HOME/Library/Caches/SubtitleSyncCenter-build-v0.2.1/SubtitleEdit-5.4.0"
 BUILD_SOURCE_DIR="$BUILD_ROOT/build-work/SubtitleEdit-5.4.0"
 ARCHIVE="$BUILD_ROOT/subtitleedit-v5.4.0.tar.gz"
-APP_INSTALL_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.12"
+APP_INSTALL_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.13"
 STAGE_DIR=""
 
-printf '\nSubtitle Sync Center v0.2.12 | macOS Apple Silicon\n'
+printf '\nSubtitle Sync Center v0.2.13 | macOS Apple Silicon\n'
 printf 'This headless build excludes the unused desktop Styles.axaml from Avalonia XAML compilation.\n\n'
 
 if [ "$(uname -m)" != "arm64" ]; then
@@ -30,7 +31,7 @@ if [ "$(uname -m)" != "arm64" ]; then
 fi
 
 mkdir -p "$BUILD_ROOT/source-cache" "$BUILD_ROOT/build-work" "$HOME/Applications"
-STAGE_DIR="$(mktemp -d "$HOME/Applications/.SubtitleSyncCenter-v0.2.12-stage.XXXXXX")"
+STAGE_DIR="$(mktemp -d "$HOME/Applications/.SubtitleSyncCenter-v0.2.13-stage.XXXXXX")"
 cleanup() { if [ -n "$STAGE_DIR" ]; then rm -rf "$STAGE_DIR"; fi; }
 trap cleanup EXIT
 
@@ -59,7 +60,7 @@ if ! dotnet --list-sdks | grep -q '^10\.'; then
 fi
 
 if [ ! -f "$SOURCE_CACHE_DIR/src/ui/UI.csproj" ]; then
-  for CANDIDATE_SOURCE_DIR in "$PREVIOUS_V0_2_11_SOURCE_DIR" "$PREVIOUS_V0_2_10_SOURCE_DIR" "$PREVIOUS_V0_2_9_SOURCE_DIR" "$PREVIOUS_V0_2_8_SOURCE_DIR" "$PREVIOUS_V0_2_7_SOURCE_DIR" "$PREVIOUS_V0_2_6_SOURCE_DIR" "$PREVIOUS_V0_2_5_SOURCE_DIR" "$PREVIOUS_V0_2_4_SOURCE_DIR" "$PREVIOUS_V0_2_3_SOURCE_DIR" "$PREVIOUS_V0_2_1_SOURCE_DIR"; do
+  for CANDIDATE_SOURCE_DIR in "$PREVIOUS_V0_2_12_SOURCE_DIR" "$PREVIOUS_V0_2_11_SOURCE_DIR" "$PREVIOUS_V0_2_10_SOURCE_DIR" "$PREVIOUS_V0_2_9_SOURCE_DIR" "$PREVIOUS_V0_2_8_SOURCE_DIR" "$PREVIOUS_V0_2_7_SOURCE_DIR" "$PREVIOUS_V0_2_6_SOURCE_DIR" "$PREVIOUS_V0_2_5_SOURCE_DIR" "$PREVIOUS_V0_2_4_SOURCE_DIR" "$PREVIOUS_V0_2_3_SOURCE_DIR" "$PREVIOUS_V0_2_1_SOURCE_DIR"; do
     if [ -f "$CANDIDATE_SOURCE_DIR/src/ui/UI.csproj" ]; then
       SOURCE_CACHE_DIR="$CANDIDATE_SOURCE_DIR"
       echo "Reusing the already downloaded Subtitle Edit v5.4.0 source from an earlier build cache (read-only source tree)..."
@@ -89,7 +90,7 @@ fi
 # Build in a version-specific overlay. Keep the upstream source cache read-only:
 # mirror the src directory structure locally, symlink individual source/resource files,
 # and deliberately omit every upstream bin/obj directory. MSBuild must create its own
-# reference assemblies and intermediate outputs inside this v0.2.12 workspace. This avoids
+# reference assemblies and intermediate outputs inside this v0.2.13 workspace. This avoids
 # the v0.2.3 CS0006 failure caused by reusing intermediate-output paths through a src symlink.
 # The user's v0.2.1/v0.2.3 source caches and installed applications are never cleaned or replaced.
 rm -rf "$BUILD_SOURCE_DIR"
@@ -241,7 +242,7 @@ printf '\nRunning the packaged self-test before installing...\n'
 
 # Never install into the build workspace. This guard protects the source tree from
 # accidental path-variable reuse before the staged executable is moved.
-EXPECTED_INSTALL_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.12"
+EXPECTED_INSTALL_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.13"
 if [ "$APP_INSTALL_DIR" != "$EXPECTED_INSTALL_DIR" ]; then
   echo "Unsafe install destination: $APP_INSTALL_DIR"
   exit 1

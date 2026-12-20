@@ -1,6 +1,14 @@
-# Subtitle Sync Center v0.2.12
+# Subtitle Sync Center v0.2.13
 
 **English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.4.0.
+
+## v0.2.13 Filename language-suffix parsing fix
+
+- Parse subtitle language metadata only from a contiguous trailing filename suffix instead of scanning every word after the episode key.
+- Prevent ordinary episode-title words such as "It" in "When It Rains" from being mistaken for ISO-639 language tags.
+- Preserve explicit `.en`, `.eng`, `.zh-Hant`, `_en-US`, `-English-SDH`, forced, and SDH suffix handling; short language codes require an explicit dot/underscore/hyphen boundary.
+- Add an exact regression case for `30 Rock (2005) - S05E02 - When It Rains, It Pours (1080p BluRay x265 Silence).en.srt` and verify that removing `.en` leaves the title word `It` unclassified rather than falsely Italian.
+- Increase the packaged self-test gate from 46 to 47; a fresh Mac ARM64 Publish and 47/47 tests are required before accepting the release.
 
 ## v0.2.12 End-of-batch result summary
 
@@ -96,7 +104,7 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - **Episode-key subtitle pairing:** ports the general (non-special-mode) matching logic from FRAME Cinema MKV Batch. Videos and external subtitles are independently indexed by exactly one `SxxEyy` key, normalized numerically (`S1E5` → `S01E05`), then paired one-to-one. Their full basenames no longer need to be equal, so `Community.S01E15.1080p.BluRay.x265-GROUP.mp4` can match `Community.S01E15.en.srt` or `S01E15.English.srt`.
 - **Separate subtitle folder support:** scans subtitle files recursively in the selected video root by default. If the scan has no processable English match but has episode-keyed videos eligible for retry, the launcher offers a second folder picker and reruns the plan against that folder as the subtitle source. The CLI also accepts `--subtitle-root` to use a dedicated subtitle root instead of the video root.
 - **Conservative duplicate handling:** an episode key must be unique on the video side and have one preferred English subtitle candidate. Duplicate video releases or duplicate standard English subtitles with the same key are blocked, never picked by filesystem order. Explicit non-English candidates are not substituted for English; forced/SDH preference and untagged-language warnings remain.
-- **Episode/language suffix parsing:** recognizes the episode key before release metadata and language suffixes separated by dots, spaces, underscores or hyphens, including regional tags such as `en-US`. Files without exactly one valid `SxxEyy` key are reported as unpaired. Embedded subtitle streams remain out of scope.
+- **Episode/language suffix parsing:** recognizes language labels only in the contiguous trailing metadata suffix, not arbitrary title/release words after the episode key. Short language codes require explicit dot/underscore/hyphen boundaries; the full word `English` is also accepted after spaces. Files without exactly one valid `SxxEyy` key are reported as unpaired. Embedded subtitle streams remain out of scope.
 
 ## Existing batch features retained from v0.2.0
 - **Audio-track preflight:** prefers an explicitly English-tagged audio stream, including regional English tags, and avoids tracks titled as commentary/audio description when a main English track exists. Multiple English main tracks require review. A single untagged or undetermined-language track is allowed only with a warning; explicit non-English tags are blocked regardless of which language code ffprobe reports. Ambiguous unknown multi-track videos are blocked rather than guessed. An explicit `--audio-stream-index` override is available. The launcher asks for confirmation when language warnings exist.
@@ -104,7 +112,7 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - **Safe overwrite:** existing generated outputs are skipped by default. `--overwrite` makes timestamped backups before replacing generated output/report files. Original source subtitles and videos are never modified.
 - **Review-oriented reports:** per-episode JSON records proposed and applied cue times, speech match ratios, reading speed, alignment statuses, quality flags, model/cache information, audio selection, and elapsed times. A self-contained offline HTML review page lets you filter flagged cues, search subtitle text/reasons, and compare original, proposed, and applied timestamps. Out-of-order source cues are blocked before alignment because the upstream retimer requires chronological input. Human-review cues are flagged rather than silently forced into place.
 - **Live progress and logs:** Parakeet output and Canary batch progress are streamed to the terminal and saved under `_SubtitleSync/Logs/`. The batch report is written before model work and refreshed after each episode, so it remains a useful checkpoint if a run is canceled.
-- **Build gate:** the Mac build script runs all 46 packaged self-tests before installing v0.2.12; each version uses its own cache, workspace, and installation directory.
+- **Build gate:** the Mac build script runs all 47 packaged self-tests before installing v0.2.13; each version uses its own cache, workspace, and installation directory.
 
 ## Alignment pipeline
 
@@ -145,13 +153,13 @@ The v0.1 Canary model download alone is not enough: Parakeet is the independent 
 
 ## Build and launch
 
-When using the GitHub project folder directly, you can double-click its top-level `run.command`: if v0.2.12 is already installed, it automatically hands off to `~/Applications/SubtitleSyncCenter-v0.2.12/run.command`. If the installed app is missing, run the project's `build.command` first.
+When using the GitHub project folder directly, you can double-click its top-level `run.command`: if v0.2.13 is already installed, it automatically hands off to `~/Applications/SubtitleSyncCenter-v0.2.13/run.command`. If the installed app is missing, run the project's `build.command` first.
 
 1. Unzip this package.
 2. Double-click `build.command`.
 3. Accept the per-user .NET 10 SDK installation if needed.
-4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.11, v0.2.10, v0.2.9, v0.2.8, v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 46 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.12/`.
-5. Double-click the generated `run.command` in that folder. v0.2.12 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.12/`; it does not overwrite them.
+4. The script reuses a verified Subtitle Edit v5.4.0 source tree from the v0.2.12, v0.2.11, v0.2.10, v0.2.9, v0.2.8, v0.2.7, v0.2.6, v0.2.5, v0.2.4, v0.2.3, or v0.2.1 cache when present (otherwise it downloads the pinned source), publishes a self-contained `osx-arm64` build, runs all 47 `--self-test` cases, and installs it to `~/Applications/SubtitleSyncCenter-v0.2.13/`.
+5. Double-click the generated `run.command` in that folder. v0.2.13 installs beside earlier versions at `~/Applications/SubtitleSyncCenter-v0.2.13/`; it does not overwrite them.
 6. Choose the media folder. Review the match and audio-track preview.
 7. Choose all matched episodes or a single episode; then choose how existing generated files and transcript cache should be handled.
 8. Select CrispASR, Parakeet and Canary files when they are not auto-detected.
@@ -229,7 +237,7 @@ The report can mark cues for review because of upstream unconfirmed/disputed sta
 
 ## Validation status
 
-The 46 packaged self-tests cover conservative subtitle suffix parsing, SxxEyy episode-key normalization and one-to-one pairing across different basenames, common subtitle folders, preference for standard English sidecars, ambiguous subtitle/audio matching, unknown language tags, regional English audio, explicit non-English audio tags, positive/negative audio/video offset calculation and FFprobe value parsing, positive/negative audio timeline correction, extreme-offset refusal, frame-mode snapping after global advance, global-advance overlap reconciliation, batch summary status classification, and natural ordering. The v0.2.11 build was successfully published on the user's Mac and passed 45/45 tests. v0.2.12 adds the final batch summary and requires a fresh Mac ARM64 Publish plus 46/46 tests; this review environment does not have the .NET SDK and cannot run that publish. A real one-episode A/B comparison with Subtitle Edit GUI is still required before treating v0.2.12 timing quality as accepted.
+The 47 packaged self-tests cover conservative subtitle suffix parsing (including title words that collide with language codes), SxxEyy episode-key normalization and one-to-one pairing across different basenames, common subtitle folders, preference for standard English sidecars, ambiguous subtitle/audio matching, unknown language tags, regional English audio, explicit non-English audio tags, positive/negative audio/video offset calculation and FFprobe value parsing, positive/negative audio timeline correction, extreme-offset refusal, frame-mode snapping after global advance, global-advance overlap reconciliation, batch summary status classification, and natural ordering. The v0.2.11 build was successfully published on the user's Mac and passed 45/45 tests. v0.2.12 adds the final batch summary and requires a fresh Mac ARM64 Publish plus 46/46 tests. v0.2.13 adds the subtitle filename language-suffix parsing fix and requires a fresh Mac ARM64 Publish plus 47/47 tests; this review environment does not have the .NET SDK and cannot run that publish. A real one-episode A/B comparison with Subtitle Edit GUI is still required before treating the v0.2.13 release as accepted.
 
 ## Upstream and license
 

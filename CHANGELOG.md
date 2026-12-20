@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.13
+
+- Fix subtitle language parsing so ordinary episode-title words after the episode key are not scanned as language tags. For example, the word `It` in `When It Rains` no longer triggers the ISO-639 Italian code `it` when the actual trailing subtitle suffix is `.en`.
+- Parse language metadata from the contiguous filename suffix only. Short language codes require an explicit dot, underscore, or hyphen boundary; the full word `English` remains accepted when separated by spaces. Preserve regional tags and Forced/SDH suffixes.
+- Add a regression test using the exact 30 Rock S05E02 filename, plus an untagged variant proving that `It` is not misclassified. The packaged self-test gate increases from 46 to 47.
+- Isolate build cache/workspace/install paths as v0.2.13 and reuse the v0.2.12 Subtitle Edit source cache when available. Mac ARM64 Publish and 47/47 packaged self-tests are required before release acceptance.
+
 ## v0.2.12
 
 - Print an end-of-batch summary: successful episodes (split into clean and completed-with-review), failed episodes, skipped existing outputs, preflight-blocked episodes, not-selected episodes, cancelled episodes, and pending episodes.

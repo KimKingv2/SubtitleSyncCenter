@@ -4,7 +4,7 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$HOME/.dotnet:$PATH"
 BIN="$APP_DIR/SubtitleSyncCenter"
-INSTALLED_APP_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.12"
+INSTALLED_APP_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.13"
 
 pause_and_exit() {
   local code="$1"
@@ -45,12 +45,12 @@ if [ ! -x "$BIN" ]; then
   INSTALLED_BIN="$INSTALLED_APP_DIR/SubtitleSyncCenter"
   INSTALLED_RUN="$INSTALLED_APP_DIR/run.command"
   if [ -x "$INSTALLED_BIN" ] && [ -x "$INSTALLED_RUN" ]; then
-    echo "Source-project launcher detected. Handing off to the installed v0.2.12 application..."
+    echo "Source-project launcher detected. Handing off to the installed v0.2.13 application..."
     exec "$INSTALLED_RUN" "$@"
   fi
 
   echo "SubtitleSyncCenter executable was not found beside this launcher."
-  echo "Installed v0.2.12 was not found at: $INSTALLED_APP_DIR"
+  echo "Installed v0.2.13 was not found at: $INSTALLED_APP_DIR"
   echo "Run build.command from the project folder first."
   pause_and_exit 1
 fi
@@ -177,7 +177,7 @@ if [ -n "$VAD" ]; then ARGS+=(--vad-model "$VAD"); fi
 if [[ "$OVERWRITE_CHOICE" == "Back up and replace existing outputs"* ]]; then ARGS+=(--overwrite); fi
 if [[ "$CACHE_CHOICE" == "Disable transcript cache"* ]]; then ARGS+=(--no-cache); fi
 
-printf '\nStarting Subtitle Sync Center v0.2.12...\n\n'
+printf '\nStarting Subtitle Sync Center v0.2.13...\n\n'
 if "$BIN" "${ARGS[@]}"; then
   STATUS=0
 else

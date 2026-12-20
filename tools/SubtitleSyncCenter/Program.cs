@@ -13,7 +13,7 @@ namespace SubtitleSyncCenter;
 
 internal static class Program
 {
-    private const string Version = "0.2.12";
+    private const string Version = "0.2.13";
     private const string UpstreamVersion = "5.4.0";
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -1347,7 +1347,6 @@ internal static class Program
         var end = parts.Length;
         var legacyForced = false;
         var legacySdh = false;
-        string? legacyLanguageTag = null;
         var legacyLanguageDetected = false;
         while (end > 0)
         {
@@ -1362,7 +1361,6 @@ internal static class Program
             if (!legacyLanguageDetected && (IsEnglishLanguage(token) || IsNonEnglishTag(token)))
             {
                 legacyLanguageDetected = true;
-                legacyLanguageTag = token;
                 end--;
                 continue;
             }
@@ -1372,31 +1370,86 @@ internal static class Program
 
         var episodeMatch = EpisodePattern.Match(stem);
         var suffix = episodeMatch.Success ? stem[(episodeMatch.Index + episodeMatch.Length)..] : string.Empty;
-        var tokens = new List<string>();
-        foreach (Match suffixToken in EpisodeSuffixTokenPattern.Matches(suffix))
+        // Only inspect a contiguous metadata suffix at the very end of the filename.
+        // Scanning every token after SxxEyy misclassifies ordinary episode-title words:
+        // "It" in "When It Rains" is also the ISO-639 code "it" (Italian).
+        // Short language codes therefore require an explicit dot/underscore/hyphen boundary;
+        // the full word "English" is also accepted after spaces.
+        var suffixTokens = EpisodeSuffixTokenPattern.Matches(suffix).Cast<Match>().ToList();
+        var trailingMetadata = new List<(string Value, bool ExplicitSeparator)>();
+        foreach (var suffixToken in suffixTokens)
         {
             var value = suffixToken.Value;
-            // Preserve recognized BCP-47/ISO language tags (en-US, zh-Hant), but split
-            // compound descriptive suffixes such as English-SDH or eng-forced.
+            var explicitSeparator = suffixToken.Index > 0 &&
+                suffix[suffixToken.Index - 1] is '.' or '_' or '-';
+
             if (IsEnglishLanguage(value) || IsNonEnglishTag(value))
-                tokens.Add(value);
+            {
+                trailingMetadata.Add((value, explicitSeparator));
+                continue;
+            }
+
+            var compoundParts = value.Split(new[] { '-', '_' }, StringSplitOptions.RemoveEmptyEntries);
+            // Split compounds only when every remaining component is a recognized descriptive suffix
+            // (e.g. English-SDH or eng-forced), never arbitrary episode-title text.
+            if (compoundParts.Length > 1 &&
+                compoundParts.Skip(1).All(part => DescriptiveSuffixes.Contains(part)))
+            {
+                foreach (var part in compoundParts)
+                    trailingMetadata.Add((part, explicitSeparator));
+            }
             else
-                tokens.AddRange(value.Split(new[] { '-', '_' }, StringSplitOptions.RemoveEmptyEntries));
+            {
+                trailingMetadata.Add((value, explicitSeparator));
+            }
         }
-        var isForced = legacyForced || tokens.Any(token => token.Equals("forced", StringComparison.OrdinalIgnoreCase));
-        var isSdh = legacySdh || tokens.Any(token => token.Equals("sdh", StringComparison.OrdinalIgnoreCase) ||
-            token.Equals("cc", StringComparison.OrdinalIgnoreCase) || token.Equals("hi", StringComparison.OrdinalIgnoreCase));
-        var englishTags = tokens.Where(IsEnglishLanguage).ToList();
-        var nonEnglishTags = tokens.Where(IsNonEnglishTag).ToList();
-        string? languageTag = legacyLanguageTag;
+
+        var englishTags = new List<string>();
+        var nonEnglishTags = new List<string>();
+        var isForced = legacyForced;
+        var isSdh = legacySdh;
+        for (var i = trailingMetadata.Count - 1; i >= 0; i--)
+        {
+            var (token, explicitSeparator) = trailingMetadata[i];
+            if (token.Equals("forced", StringComparison.OrdinalIgnoreCase) ||
+                token.Equals("sdh", StringComparison.OrdinalIgnoreCase) ||
+                token.Equals("cc", StringComparison.OrdinalIgnoreCase) ||
+                token.Equals("hi", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!explicitSeparator) break;
+                isForced |= token.Equals("forced", StringComparison.OrdinalIgnoreCase);
+                isSdh |= token.Equals("sdh", StringComparison.OrdinalIgnoreCase) ||
+                    token.Equals("cc", StringComparison.OrdinalIgnoreCase) ||
+                    token.Equals("hi", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+
+            if (IsEnglishLanguage(token) &&
+                (explicitSeparator || token.Equals("English", StringComparison.OrdinalIgnoreCase)))
+            {
+                englishTags.Add(token);
+                continue;
+            }
+
+            if (IsNonEnglishTag(token) && explicitSeparator)
+            {
+                nonEnglishTags.Add(token);
+                continue;
+            }
+
+            // The first ordinary title/release token ends the metadata suffix.
+            break;
+        }
+
+        string? languageTag = null;
         if (englishTags.Count > 0 && nonEnglishTags.Count == 0)
-            languageTag = englishTags[^1];
+            languageTag = englishTags[0];
         else if (nonEnglishTags.Count > 0)
-            languageTag = nonEnglishTags[^1];
+            languageTag = nonEnglishTags[0];
 
         return new ParsedSubtitleCandidate(path, baseStem,
-            IsEnglishLanguage(languageTag) && nonEnglishTags.Count == 0,
-            IsNonEnglishTag(languageTag) || (englishTags.Count > 0 && nonEnglishTags.Count > 0),
+            englishTags.Count > 0 && nonEnglishTags.Count == 0,
+            nonEnglishTags.Count > 0 || (englishTags.Count > 0 && nonEnglishTags.Count > 0),
             languageTag, isForced, isSdh);
     }
 
@@ -2277,6 +2330,7 @@ internal static class Program
             ("Multiple or malformed episode identifiers are rejected", TestAmbiguousEpisodeKeyRejected),
             ("Different video and subtitle basenames match by episode key", TestDifferentBasenamesMatchByEpisodeKey),
             ("Subtitle language suffix after spaces or underscores is recognized", TestEpisodeKeyLanguageSuffixSeparators),
+            ("Episode-title words that resemble language codes do not override a trailing English tag", TestTitleWordsDoNotOverrideTrailingEnglishTag),
             ("Non-English sidecar does not block a unique English episode match", TestEnglishChosenAmongEpisodeCandidates),
             ("Duplicate English sidecars with the same episode key are blocked", TestDuplicateEpisodeSubtitleCandidates),
             ("Untagged subtitles match only when unique for an episode", TestUniqueUntaggedEpisodeSubtitle),
@@ -2426,6 +2480,24 @@ internal static class Program
             throw new InvalidOperationException("Forced English metadata fields were not parsed correctly.");
     }
 
+    private static void TestTitleWordsDoNotOverrideTrailingEnglishTag()
+    {
+        const string basename = "30 Rock (2005) - S05E02 - When It Rains, It Pours (1080p BluRay x265 Silence)";
+        var untagged = ParseSubtitleCandidate(basename + ".srt");
+        if (untagged.IsNonEnglish || untagged.LanguageTag != null)
+            throw new InvalidOperationException("The episode-title word It was incorrectly treated as an Italian language tag.");
+
+        WithTemporaryDirectory(folder =>
+        {
+            var video = Path.Combine(folder, basename + ".mkv");
+            var subtitle = Path.Combine(folder, basename + ".en.srt");
+            File.WriteAllBytes(video, Array.Empty<byte>());
+            CreateSidecars(folder, Path.GetFileName(subtitle));
+            var match = FindEnglishSidecar(video);
+            if (match.Path != subtitle || match.LanguageTag != "en")
+                throw new InvalidOperationException("The exact 30 Rock S05E02 English sidecar was not selected.");
+        });
+    }
     private static void TestEnglishChosenAmongEpisodeCandidates()
     {
         WithTemporaryDirectory(folder =>
