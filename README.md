@@ -1,6 +1,18 @@
-# Subtitle Sync Center v0.2.13
+# Subtitle Sync Center v0.2.14
 
-**English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.4.0.
+**English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.5.0.
+
+
+## v0.2.14 Subtitle Edit 5.5.0 audio-boundary refinement
+
+- Pin the upstream build to Subtitle Edit v5.5.0 in a completely separate source cache, build workspace, archive, staging directory, and installation folder. The v0.2.13 / Subtitle Edit 5.4.0 source cache and installed application are not reused, overwritten, or removed.
+- Enable the upstream `SpeechOnset` audio-level boundary refinement in `SubtitleRetimer`. It uses 10 ms audio frames to refine the start toward the sustained sound onset, can move an early start forward from quiet, recovers quiet consonant lead-ins, and uses voicing to avoid extending an end across silence.
+- Record whether the start refinement passed Subtitle Sync Center's existing evidence-acceptance gate for each cue, and include the count and configuration in the episode JSON and batch report (schema version 5).
+- Preserve Parakeet → RoughSync → Canary CTC, the app-layer weak-speech evidence hold, fallback behavior, split/merge matching, short-alignment review flags, frame snapping, audio/video offset compensation, and the existing 0 ms default final advance.
+- Keep clip-based Parakeet start refinement and VAD speech-restart confirmation disabled. The v0.2.14 call does not pass a `SpeechStartRefiner.Context` or VAD restart list, so it adds no repeated ASR subprocesses.
+- Add eight deterministic regression self-tests for late/early starts, quiet consonants, clicks, short stop-consonant dips, voice-end pauses, the previous-speech guard, and continuous running speech. The packaged self-test gate is now 55 tests.
+- A complete Mac ARM64 Publish and 55/55 packaged self-tests are required before accepting or installing v0.2.14. A same-episode v0.2.13/v0.2.14 A/B remains a separate quality-acceptance step.
+
 
 ## v0.2.13 Filename language-suffix parsing fix
 
@@ -112,7 +124,7 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 - **Safe overwrite:** existing generated outputs are skipped by default. `--overwrite` makes timestamped backups before replacing generated output/report files. Original source subtitles and videos are never modified.
 - **Review-oriented reports:** per-episode JSON records proposed and applied cue times, speech match ratios, reading speed, alignment statuses, quality flags, model/cache information, audio selection, and elapsed times. A self-contained offline HTML review page lets you filter flagged cues, search subtitle text/reasons, and compare original, proposed, and applied timestamps. Out-of-order source cues are blocked before alignment because the upstream retimer requires chronological input. Human-review cues are flagged rather than silently forced into place.
 - **Live progress and logs:** Parakeet output and Canary batch progress are streamed to the terminal and saved under `_SubtitleSync/Logs/`. The batch report is written before model work and refreshed after each episode, so it remains a useful checkpoint if a run is canceled.
-- **Build gate:** the Mac build script runs all 47 packaged self-tests before installing v0.2.13; each version uses its own cache, workspace, and installation directory.
+- **Build gate:** the Mac build script runs all 55 packaged self-tests before installing v0.2.13; each version uses its own cache, workspace, and installation directory.
 
 ## Alignment pipeline
 

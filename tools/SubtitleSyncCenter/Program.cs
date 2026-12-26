@@ -13,8 +13,9 @@ namespace SubtitleSyncCenter;
 
 internal static class Program
 {
-    private const string Version = "0.2.13";
-    private const string UpstreamVersion = "5.4.0";
+    private const string Version = "0.2.14";
+    private const string UpstreamVersion = "5.5.0";
+    private const bool EnableSpeechOnsetAudioLevelRefinement = true;
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts" };
@@ -150,6 +151,7 @@ internal static class Program
         public string? RoughSyncDecision { get; init; }
         public int? WeakSpeechEvidenceHeldLines { get; init; }
         public int? ShortAlignmentCandidates { get; init; }
+        public int? SpeechOnsetStartAppliedLines { get; init; }
     }
 
     private sealed record EpisodeStatusCounts(
@@ -177,6 +179,7 @@ internal static class Program
         public double? CanaryEndDeltaMilliseconds { get; init; }
         public bool HeldForWeakSpeechEvidence { get; init; }
         public bool ShortAlignmentCandidate { get; init; }
+        public bool SpeechOnsetStartApplied { get; init; }
     }
 
     private sealed class InlineProgress<T>(Action<T> action) : IProgress<T>
@@ -751,6 +754,7 @@ internal static class Program
                 ReadingCharsPerSecond = config.OptimalCharactersPerSecond,
                 MaxCharsPerSecond = config.MaximumCharactersPerSecond,
                 MinGapSeconds = config.MinGapMilliseconds / 1000.0,
+                RefineStartsWithAudioLevel = EnableSpeechOnsetAudioLevelRefinement,
             };
 
             Log("Measuring whole-file drift and edit jumps (RoughSync)...");
@@ -773,14 +777,18 @@ internal static class Program
             else
                 Log($"RoughSync measured: anchors={roughSyncMeasurement.AnchorLines}, spoken={roughSyncMeasurement.SpokenLines}, maxAbsOffset={roughSyncMeasurement.MaxAbsOffset * 1000.0:0} ms, threshold={options.MaxShiftSeconds:0.###} s, decision={roughSyncDecision}.");
 
+            Log($"Audio-boundary refinement: SpeechOnset={(options.RefineStartsWithAudioLevel ? "enabled" : "disabled")}; clip-based Parakeet refinement=disabled; VAD restart confirmation=disabled.");
             Log("Forced alignment: Canary CTC...");
             using var audio = new FfmpegWindowAudioSource(ffmpeg, wave, audioDuration, work);
             var runner = new CrispAlignerRunner(config.CrispAsr!, config.AlignerModel!, Log);
             var alignmentTimer = Stopwatch.StartNew();
             var progress = new InlineProgress<SubtitleRetimer.Progress>(value =>
                 Log($"Canary batch {value.BatchIndex}/{value.BatchCount} ({value.Percent:0}%)"));
+            // Keep optional clip transcription and VAD restart confirmation disabled.
+            // SpeechOnset uses the existing WAV and adds no ASR subprocesses.
             var results = (await new SubtitleRetimer(runner, audio, options)
-                .RetimeAsync(syncedLines, progress, cancellationToken, speech.Words)).ToArray();
+                .RetimeAsync(syncedLines, progress, cancellationToken, speech.Words,
+                    startRefiner: null, speechRestarts: null)).ToArray();
             alignmentTimer.Stop();
 
             if (results.Length != originalLines.Length)
@@ -796,6 +804,7 @@ internal static class Program
             var nearestSpeechDistances = new double?[results.Length];
             var heldForWeakSpeechEvidence = new bool[results.Length];
             var shortAlignmentCandidates = new bool[results.Length];
+            var speechOnsetStartApplied = new bool[results.Length];
             var placements = new SubtitleRetimer.Placement[results.Length];
             var failed = 0;
             var weakSpeechEvidenceHeldLines = 0;
@@ -843,6 +852,7 @@ internal static class Program
                 if (apply)
                 {
                     placements[i] = new SubtitleRetimer.Placement(result.StartSeconds, result.EndSeconds, true);
+                    speechOnsetStartApplied[i] = result.StartFromAudioLevel;
                 }
                 else
                 {
@@ -851,6 +861,9 @@ internal static class Program
                 }
                 if (result.Status == SubtitleRetimer.LineStatus.Failed) failed++;
             }
+
+            var speechOnsetStartAppliedLines = speechOnsetStartApplied.Count(value => value);
+            Log($"SpeechOnset starts accepted by existing evidence gate: {speechOnsetStartAppliedLines}/{results.Length} cues.");
 
             SubtitleRetimer.Settle(originalLines, placements, options.MinGapSeconds);
             if (Nikse.SubtitleEdit.Logic.Config.Se.Settings.General.UseFrameMode)
@@ -939,6 +952,7 @@ internal static class Program
                         (results[i].EndSeconds - syncedLines[i].EndSeconds) * 1000.0, 3),
                     HeldForWeakSpeechEvidence = heldForWeakSpeechEvidence[i],
                     ShortAlignmentCandidate = shortAlignmentCandidates[i],
+                    SpeechOnsetStartApplied = speechOnsetStartApplied[i],
                 };
             }
 
@@ -948,7 +962,7 @@ internal static class Program
 
             var reportData = new
             {
-                schemaVersion = 4,
+                schemaVersion = 5,
                 application = $"Subtitle Sync Center v{Version}",
                 engine = $"Subtitle Edit {UpstreamVersion} GUI timing classes",
                 generatedAtUtc = DateTimeOffset.UtcNow,
@@ -996,6 +1010,13 @@ internal static class Program
                     maxAbsoluteOffsetMilliseconds = roughSyncMeasurement == null
                         ? (double?)null : Math.Round(roughSyncMeasurement.MaxAbsOffset * 1000),
                 },
+                retiming = new
+                {
+                    speechOnsetAudioLevelRefinement = options.RefineStartsWithAudioLevel,
+                    speechStartClipRefinement = false,
+                    vadLateStartConfirmation = false,
+                },
+                speechOnsetStartAppliedLines,
                 alignment = new
                 {
                     engine = "CrispASR Canary CTC align-only",
@@ -1014,6 +1035,7 @@ internal static class Program
                     shiftTooLarge = results.Count(r => r.Status == SubtitleRetimer.LineStatus.ShiftTooLarge),
                     weakSpeechEvidenceHeldLines,
                     shortAlignmentCandidates = shortAlignmentCandidateCount,
+                SpeechOnsetStartAppliedLines = speechOnsetStartAppliedLines,
                     splitMergeAwareSpeechCheck = "Report-side token sequence comparison; allows exact 1-to-3 token split/merge matches and does not alter displayed subtitle text.",
                 },
                 settings = new
@@ -1084,6 +1106,7 @@ internal static class Program
                 RoughSyncDecision = roughSyncDecision,
                 WeakSpeechEvidenceHeldLines = weakSpeechEvidenceHeldLines,
                 ShortAlignmentCandidates = shortAlignmentCandidateCount,
+                SpeechOnsetStartAppliedLines = speechOnsetStartAppliedLines,
             };
         }
         finally
@@ -2115,7 +2138,7 @@ internal static class Program
         var path = Path.Combine(outputRoot, "batch-report.json");
         var data = new
         {
-            schemaVersion = 4,
+            schemaVersion = 5,
             application = $"Subtitle Sync Center v{Version}",
             basedOn = $"Subtitle Edit {UpstreamVersion} Improve Time Codes GUI algorithms",
             generatedAtUtc = DateTimeOffset.UtcNow,
@@ -2316,6 +2339,14 @@ internal static class Program
             ("Nearest transcript-word distance is measured against cue timing", TestNearestSpeechDistance),
             ("Weak speech evidence holds only large unconfirmed-by-ASR moves", TestWeakSpeechEvidenceGate),
             ("Suspicious short alignments are flagged without forcing duration changes", TestShortAlignmentCandidate),
+            ("SpeechOnset restores a late start", TestSpeechOnsetLateStart),
+            ("SpeechOnset moves an early start forward", TestSpeechOnsetEarlyStart),
+            ("SpeechOnset keeps a quiet consonant lead-in", TestSpeechOnsetQuietLeadIn),
+            ("SpeechOnset ignores an isolated click", TestSpeechOnsetIgnoresClick),
+            ("SpeechOnset bridges a short stop-consonant dip", TestSpeechOnsetShortDip),
+            ("SpeechOnset voice-end respects pauses", TestSpeechOnsetVoiceEnd),
+            ("SpeechOnset respects the previous-speech boundary", TestSpeechOnsetPreviousSpeechGuard),
+            ("SpeechOnset leaves continuous speech unchanged", TestSpeechOnsetContinuousSpeechGuard),
             ("English locale suffix", () => AssertCandidate("Show.S01E01.en-US.srt", "Show.S01E01", true, false, false, false, "en-US")),
             ("Regional English locale suffix", () => AssertCandidate("Show.S01E01.en-AU.srt", "Show.S01E01", true, false, false, false, "en-AU")),
             ("English SDH suffix", () => AssertCandidate("Show.S01E02.eng.sdh.srt", "Show.S01E02", true, false, false, true, "eng")),
@@ -2787,6 +2818,81 @@ internal static class Program
             IsShortAlignmentCandidate(1.0, 0.7, true) ||
             IsShortAlignmentCandidate(1.0, 0.4, false))
             throw new InvalidOperationException("Short-alignment candidate detection did not respect its conservative limits.");
+    }
+
+
+    private static float[] MakeSpeechOnsetSamples(double seconds, params (double Start, double End, double Amplitude)[] sounds)
+    {
+        const int sampleRate = 16000;
+        var random = new Random(1);
+        var samples = new float[(int)(seconds * sampleRate)];
+        for (var i = 0; i < samples.Length; i++)
+        {
+            var t = i / (double)sampleRate;
+            var value = (random.NextDouble() - 0.5) * 0.004;
+            foreach (var (start, end, amplitude) in sounds)
+                if (t >= start && t < end) value += amplitude * Math.Sin(2 * Math.PI * 180 * t);
+            samples[i] = (float)value;
+        }
+        return samples;
+    }
+
+    private static void AssertSpeechOnsetRange(double? value, double minimum, double maximum, string message)
+    {
+        if (value is not { } actual || actual < minimum || actual > maximum)
+            throw new InvalidOperationException($"{message} Expected {minimum:0.000}-{maximum:0.000}s; got {value?.ToString("0.000", CultureInfo.InvariantCulture) ?? "null"}.");
+    }
+
+    private static void TestSpeechOnsetLateStart()
+    {
+        var levels = SpeechOnset.FromSamples(MakeSpeechOnsetSamples(4, (1.80, 3.0, 0.1)), 16000);
+        AssertSpeechOnsetRange(SpeechOnset.Find(levels, 1.92, 0), 1.77, 1.81, "Late start was not restored.");
+    }
+
+    private static void TestSpeechOnsetEarlyStart()
+    {
+        var levels = SpeechOnset.FromSamples(MakeSpeechOnsetSamples(4, (1.80, 3.0, 0.1)), 16000);
+        AssertSpeechOnsetRange(SpeechOnset.Find(levels, 1.72, 0), 1.77, 1.81, "Early start was not moved forward.");
+    }
+
+    private static void TestSpeechOnsetQuietLeadIn()
+    {
+        var levels = SpeechOnset.FromSamples(MakeSpeechOnsetSamples(4, (1.72, 1.80, 0.008), (1.80, 3.0, 0.1)), 16000);
+        AssertSpeechOnsetRange(SpeechOnset.Find(levels, 1.92, 0), 1.70, 1.73, "Quiet consonant lead-in was not recovered.");
+    }
+
+    private static void TestSpeechOnsetIgnoresClick()
+    {
+        var levels = SpeechOnset.FromSamples(MakeSpeechOnsetSamples(4, (1.80, 1.81, 0.1), (1.88, 3.0, 0.1)), 16000);
+        AssertSpeechOnsetRange(SpeechOnset.Find(levels, 1.82, 0), 1.86, 1.88, "An isolated click was mistaken for speech.");
+    }
+
+    private static void TestSpeechOnsetShortDip()
+    {
+        var levels = SpeechOnset.FromSamples(MakeSpeechOnsetSamples(4, (1.70, 1.85, 0.1), (1.86, 3.0, 0.1)), 16000);
+        AssertSpeechOnsetRange(SpeechOnset.Find(levels, 1.95, 0), 1.67, 1.71, "A short stop-consonant closure was mistaken for a new onset.");
+    }
+
+    private static void TestSpeechOnsetVoiceEnd()
+    {
+        var levels = SpeechOnset.FromSamples(MakeSpeechOnsetSamples(6, (3.2, 3.45, 0.1), (4.53, 5.5, 0.1)), 16000);
+        AssertSpeechOnsetRange(SpeechOnset.VoiceEnd(levels, 3.3, 4.62), 3.42, 3.5, "Voice end did not follow the speech.");
+        if (SpeechOnset.VoiceEnd(levels, 4.0, 4.62) != 4.0)
+            throw new InvalidOperationException("Voice-end detection crossed a pause.");
+    }
+
+    private static void TestSpeechOnsetPreviousSpeechGuard()
+    {
+        var levels = SpeechOnset.FromSamples(MakeSpeechOnsetSamples(4, (1.80, 3.0, 0.1)), 16000);
+        if (SpeechOnset.Find(levels, 1.92, 1.85) != null)
+            throw new InvalidOperationException("SpeechOnset crossed the previous speech boundary.");
+    }
+
+    private static void TestSpeechOnsetContinuousSpeechGuard()
+    {
+        var levels = SpeechOnset.FromSamples(MakeSpeechOnsetSamples(4, (0.5, 3.0, 0.1)), 16000);
+        if (SpeechOnset.Find(levels, 1.9, 0) != null)
+            throw new InvalidOperationException("SpeechOnset changed continuous running speech.");
     }
 
     private static void TestFrameSnapping()

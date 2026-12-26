@@ -8,7 +8,7 @@
     <RootNamespace>SubtitleSyncCenter</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Reuse Subtitle Edit 5.4.0's actual GUI timing algorithms rather than reimplementing them. -->
+    <!-- Reuse Subtitle Edit 5.5.0's actual GUI timing algorithms rather than reimplementing them. -->
     <ProjectReference Include="../../src/ui/UI.csproj" />
   </ItemGroup>
 </Project>

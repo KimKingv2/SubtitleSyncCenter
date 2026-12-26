@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.14 Subtitle Edit 5.5.0 audio-boundary refinement
+
+- Upgrade the pinned upstream timing source from Subtitle Edit v5.4.0 to v5.5.0. Use a new `v0.2.14` source cache, workspace, archive, staging path, and install directory; never reuse or overwrite the v0.2.13 / v5.4.0 source cache or installation.
+- Enable upstream `SpeechOnset` in `SubtitleRetimer`: 10 ms audio-level analysis refines early/late cue starts, retains quiet consonant lead-ins, guards against isolated clicks and short stop-consonant closures, and uses voiced-speech evidence to limit end extensions across pauses.
+- Keep the upstream optional clip-based Parakeet start-refinement context and VAD speech-restart list explicitly null. No extra clip-transcription or VAD subprocess is enabled.
+- Preserve Subtitle Sync Center's weak-speech multi-evidence hold, fallback, split/merge matcher, short-alignment review, RoughSync decision evidence, audio/video stream offset, frame snapping, and 0 ms default final advance.
+- Add a per-cue `speechOnsetStartApplied` report field, an accepted-start count, and retiming feature flags to the episode and batch JSON reports; bump report schema from 4 to 5.
+- Add eight deterministic SpeechOnset regression tests. The packaged self-test gate increases from 47 to 55.
+- **Acceptance boundary:** source changes and static review do not establish a successful Mac build. Run the v0.2.14 ARM64 Publish and confirm 55/55 packaged tests before installing; then compare the same episode against v0.2.13. Runtime quality is not accepted by compilation alone.
+
+
 ## v0.2.13
 
 - Fix subtitle language parsing so ordinary episode-title words after the episode key are not scanned as language tags. For example, the word `It` in `When It Rains` no longer triggers the ISO-639 Italian code `it` when the actual trailing subtitle suffix is `.en`.
