@@ -3057,8 +3057,8 @@ internal static class Program
     }
 }
 
-/// <summary>Thin CrispASR adapter using Subtitle Edit 5.4.0 GUI-compatible align-only arguments.</summary>
-internal sealed class CrispAlignerRunner : ForcedAligner.IRunner
+/// <summary>Thin CrispASR adapter using Subtitle Edit 5.5.0 GUI-compatible align-only arguments.</summary>
+internal sealed class CrispAlignerRunner : IForcedAlignmentRunner
 {
     private readonly string _executable;
     private readonly string _model;
