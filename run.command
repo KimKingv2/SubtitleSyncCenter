@@ -4,7 +4,7 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:$HOME/.dotnet:$PATH"
 BIN="$APP_DIR/SubtitleSyncCenter"
-INSTALLED_APP_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.14"
+INSTALLED_APP_DIR="$HOME/Applications/SubtitleSyncCenter-v0.2.15"
 
 pause_and_exit() {
   local code="$1"
@@ -14,7 +14,7 @@ pause_and_exit() {
 }
 
 choose_folder() {
-  local prompt="${1:-Choose the folder containing your videos}"
+  local prompt="${1:-Choose the folder containing video or MP3 audio sources}"
   osascript - "$prompt" <<'APPLESCRIPT' 2>/dev/null || true
 on run argv
   set promptText to item 1 of argv
@@ -45,20 +45,20 @@ if [ ! -x "$BIN" ]; then
   INSTALLED_BIN="$INSTALLED_APP_DIR/SubtitleSyncCenter"
   INSTALLED_RUN="$INSTALLED_APP_DIR/run.command"
   if [ -x "$INSTALLED_BIN" ] && [ -x "$INSTALLED_RUN" ]; then
-    echo "Source-project launcher detected. Handing off to the installed v0.2.14 application..."
+    echo "Source-project launcher detected. Handing off to the installed v0.2.15 application..."
     exec "$INSTALLED_RUN" "$@"
   fi
 
   echo "SubtitleSyncCenter executable was not found beside this launcher."
-  echo "Installed v0.2.14 was not found at: $INSTALLED_APP_DIR"
+  echo "Installed v0.2.15 was not found at: $INSTALLED_APP_DIR"
   echo "Run build.command from the project folder first."
   pause_and_exit 1
 fi
 
-ROOT="$(choose_folder 'Choose the folder containing your videos')"
+ROOT="$(choose_folder 'Choose the folder containing video or MP3 audio sources')"
 if [ -z "$ROOT" ]; then echo "Canceled."; exit 0; fi
 
-printf '\nScanning for English subtitles by SxxEyy episode key and checking audio tracks...\n\n'
+printf '\nScanning video/MP3 media sources, pairing English subtitles by SxxEyy, and checking audio tracks...\n\n'
 SUBTITLE_ROOT=""
 PLAN_STATUS=0
 PLAN="$("$BIN" --plan-only --root "$ROOT" 2>&1)" || PLAN_STATUS=$?
@@ -93,7 +93,7 @@ if [ -n "$WARNINGS" ] && [ "$WARNINGS" -gt 0 ]; then
   WARNING_CHOICE="$(osascript - "$WARNINGS" <<'APPLESCRIPT' 2>/dev/null || true
 on run argv
   set warningCount to item 1 of argv
-  set result to display dialog (warningCount & " matched episode(s) have preflight warnings. Review the scan output above. Some subtitle/audio language tags may be missing, forced/SDH sidecars may not contain full dialogue, or the audio/video start offset may be unknown and assumed to be 0 ms. Continue anyway?") with title "Review matching warnings" buttons {"Cancel", "Continue"} default button "Cancel" with icon caution
+  set result to display dialog (warningCount & " matched episode(s) have preflight warnings. Review the scan output above. Some subtitle/audio language tags may be missing, forced/SDH sidecars may not contain full dialogue, or a video source's audio/video start offset may be unknown and assumed to be 0 ms. Standalone MP3 files use their decoded audio timeline from 00:00.000. Continue anyway?") with title "Review matching warnings" buttons {"Cancel", "Continue"} default button "Cancel" with icon caution
   return button returned of result
 end run
 APPLESCRIPT
@@ -177,7 +177,7 @@ if [ -n "$VAD" ]; then ARGS+=(--vad-model "$VAD"); fi
 if [[ "$OVERWRITE_CHOICE" == "Back up and replace existing outputs"* ]]; then ARGS+=(--overwrite); fi
 if [[ "$CACHE_CHOICE" == "Disable transcript cache"* ]]; then ARGS+=(--no-cache); fi
 
-printf '\nStarting Subtitle Sync Center v0.2.14...\n\n'
+printf '\nStarting Subtitle Sync Center v0.2.15...\n\n'
 if "$BIN" "${ARGS[@]}"; then
   STATUS=0
 else
