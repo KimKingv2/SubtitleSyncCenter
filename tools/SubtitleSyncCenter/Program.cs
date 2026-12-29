@@ -13,12 +13,14 @@ namespace SubtitleSyncCenter;
 
 internal static class Program
 {
-    private const string Version = "0.2.14";
+    private const string Version = "0.2.15";
     private const string UpstreamVersion = "5.5.0";
     private const bool EnableSpeechOnsetAudioLevelRefinement = true;
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts" };
+    private static readonly HashSet<string> MediaSourceExtensions = new(VideoExtensions, StringComparer.OrdinalIgnoreCase)
+        { ".mp3" };
     private static readonly HashSet<string> SubtitleExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".srt", ".ass", ".ssa" };
     private static readonly HashSet<string> EnglishTags = new(StringComparer.OrdinalIgnoreCase)
@@ -31,7 +33,7 @@ internal static class Program
         { "forced", "sdh", "cc", "hi" };
 
     // Ported from FRAME Cinema MKV Batch's standard episode-matching logic:
-    // each video/subtitle filename must contain exactly one unambiguous SxxEyy key.
+    // each media/subtitle filename must contain exactly one unambiguous SxxEyy key.
     private static readonly Regex EpisodePattern = new(
         @"(?i)(?<![A-Z0-9])S(?<season>\d{1,2})[ ._-]*E(?<episode>\d{1,3})(?![A-Z0-9])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -101,7 +103,7 @@ internal static class Program
         string? Error);
 
     private sealed record EpisodePlan(
-        string Video,
+        string Media,
         string? Subtitle,
         string MatchReason,
         string? SubtitleLanguageTag,
@@ -113,11 +115,12 @@ internal static class Program
         string? BlockedReason)
     {
         public double? AudioOffsetSeconds { get; init; }
+        public string MediaType => Program.GetMediaSourceType(Media);
         public bool CanProcess => Subtitle != null && Audio != null && BlockedReason == null;
     }
 
     private sealed record EpisodeReport(
-        string Video,
+        string Media,
         string? Subtitle,
         string? Output,
         string Status,
@@ -145,7 +148,8 @@ internal static class Program
         string? ReviewHtmlFile,
         string? LogFile)
     {
-        public double? AudioOffsetMilliseconds { get; init; }
+        public double? AudioOffsetFromMediaTimelineMilliseconds { get; init; }
+        public string MediaType => Program.GetMediaSourceType(Media);
         public bool? RoughSyncMeasured { get; init; }
         public bool? RoughSyncApplied { get; init; }
         public string? RoughSyncDecision { get; init; }
@@ -240,9 +244,9 @@ internal static class Program
         Console.WriteLine($"Subtitle Sync Center v{Version} | English edition | Subtitle Edit {UpstreamVersion} timing pipeline");
         Console.WriteLine();
         Console.WriteLine("Required for processing:");
-        Console.WriteLine("  --root <folder>                 Folder containing videos (subtitles may be here too)");
+        Console.WriteLine("  --root <folder>                 Folder containing video or MP3 audio sources (subtitles may be here too)");
         Console.WriteLine("  --subtitle-root <folder>        Optional separate folder containing external subtitles");
-        Console.WriteLine("  Matching uses one unique SxxEyy episode key per video and subtitle, not full filename equality.");
+        Console.WriteLine("  Matching uses one unique SxxEyy episode key per media source and subtitle, not full filename equality.");
         Console.WriteLine("  --crispasr <path>               CrispASR executable");
         Console.WriteLine("  --parakeet-model <path>         Parakeet v3 GGUF speech-to-text model");
         Console.WriteLine("  --aligner-model <path>          Canary CTC aligner GGUF");
@@ -273,7 +277,7 @@ internal static class Program
         Console.WriteLine("  --vad-model <path>              Optional Silero VAD model");
         Console.WriteLine("  --self-test                     Run local matching, audio-timeline, and timing self-tests");
         Console.WriteLine();
-        Console.WriteLine("Outputs: <root>/_SubtitleSync. Original video/subtitle files are read-only.");
+        Console.WriteLine("Supported sources: video containers and standalone .mp3 audio files. Original media/subtitles are read-only.");
     }
 
     private static Config ParseConfig(string[] args)
@@ -411,26 +415,26 @@ internal static class Program
         Console.WriteLine("Mode: sequential processing to keep model memory use predictable.");
         Console.WriteLine($"Parakeet cache: {(config.NoCache ? "disabled" : cacheRoot)}");
         Console.WriteLine($"Output: {outputRoot}");
-        Console.WriteLine("Original videos/subtitles: read-only.");
+        Console.WriteLine("Original mediaFiles/subtitles: read-only.");
         Console.WriteLine();
 
-        var selectedPaths = processable.Take(workLimit).Select(item => item.Video)
+        var selectedPaths = processable.Take(workLimit).Select(item => item.Media)
             .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var reports = new List<EpisodeReport>();
         foreach (var item in plan)
         {
             if (!item.CanProcess)
                 reports.Add(CreatePlanSkipReport(item, config.AdvanceMilliseconds));
-            else if (selectedPaths.Contains(item.Video))
-                reports.Add(CreateSkipReport(item.Video, item.Subtitle, "pending", "Queued; this episode has not started yet.",
+            else if (selectedPaths.Contains(item.Media))
+                reports.Add(CreateSkipReport(item.Media, item.Subtitle, "pending", "Queued; this episode has not started yet.",
                     item.Audio, item.AudioSelection, item.AudioWarning, config.AdvanceMilliseconds, item.AudioOffsetSeconds));
             else
-                reports.Add(CreateSkipReport(item.Video, item.Subtitle, "not_selected",
+                reports.Add(CreateSkipReport(item.Media, item.Subtitle, "not_selected",
                     "Not included in this run's episode limit.", item.Audio, item.AudioSelection,
                     item.AudioWarning, config.AdvanceMilliseconds, item.AudioOffsetSeconds));
         }
-        var reportSlots = reports.Select((report, index) => (report.Video, index))
-            .ToDictionary(item => item.Video, item => item.index,
+        var reportSlots = reports.Select((report, index) => (report.Media, index))
+            .ToDictionary(item => item.Media, item => item.index,
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
         // Persist the full plan before starting model work. Each completed episode replaces
@@ -442,9 +446,9 @@ internal static class Program
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                Console.WriteLine($"[{index + 1}/{workLimit}] {Path.GetFileName(episode.Video)}");
+                Console.WriteLine($"[{index + 1}/{workLimit}] {Path.GetFileName(episode.Media)}");
                 var report = await ProcessEpisodeAsync(config, ffmpeg, ffprobe, outputRoot, cacheRoot, episode, cancellationToken);
-                reports[reportSlots[episode.Video]] = report;
+                reports[reportSlots[episode.Media]] = report;
                 WriteBatchReport(outputRoot, reports, workLimit, processable.Count, config);
                 Console.WriteLine($"  {report.Status}: changed {report.ChangedLines}, review {report.ReviewLines}, failed {report.FailedLines}");
                 if (report.Output != null) Console.WriteLine("  Output: " + report.Output);
@@ -454,7 +458,7 @@ internal static class Program
             }
             catch (OperationCanceledException)
             {
-                reports[reportSlots[episode.Video]] = CreateSkipReport(episode.Video, episode.Subtitle, "cancelled",
+                reports[reportSlots[episode.Media]] = CreateSkipReport(episode.Media, episode.Subtitle, "cancelled",
                     "Processing was interrupted. A rerun can reuse a completed Parakeet transcript cache.",
                     episode.Audio, episode.AudioSelection, episode.AudioWarning, config.AdvanceMilliseconds, episode.AudioOffsetSeconds);
                 WriteBatchReport(outputRoot, reports, workLimit, processable.Count, config);
@@ -463,7 +467,7 @@ internal static class Program
             }
             catch (Exception ex)
             {
-                reports[reportSlots[episode.Video]] = CreateErrorReport(episode, ex, config.AdvanceMilliseconds);
+                reports[reportSlots[episode.Media]] = CreateErrorReport(episode, ex, config.AdvanceMilliseconds);
                 WriteBatchReport(outputRoot, reports, workLimit, processable.Count, config);
                 Console.WriteLine("  ERROR: " + ex.Message);
             }
@@ -482,18 +486,18 @@ internal static class Program
         var outputRoot = Path.Combine(config.Root, "_SubtitleSync");
         var pathComparer = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        var videos = EnumerateFilesSafely(config.Root)
-            .Where(path => VideoExtensions.Contains(Path.GetExtension(path)))
+        var mediaFiles = EnumerateFilesSafely(config.Root)
+            .Where(IsSupportedMediaSource)
             .Where(path => !IsUnderDirectory(path, outputRoot))
             .OrderBy(path => path, NaturalPathComparer.Instance)
             .ToList();
 
         var plans = new List<EpisodePlan>();
-        if (videos.Count == 0)
+        if (mediaFiles.Count == 0)
             return new BatchPlan(plans, BuildEpisodeFileIndex(Array.Empty<string>()));
 
         // Match the compression tool's general workflow: when a separate subtitle root
-        // is supplied, it becomes the subtitle index source; otherwise search the video root.
+        // is supplied, it becomes the subtitle index source; otherwise search the media root.
         var subtitleSearchRoot = Path.GetFullPath(config.SubtitleRoot ?? config.Root);
         var subtitleFiles = EnumerateFilesSafely(subtitleSearchRoot)
             .Where(path => SubtitleExtensions.Contains(Path.GetExtension(path)))
@@ -501,46 +505,46 @@ internal static class Program
             .ToList();
         var subtitleIndex = BuildEpisodeFileIndex(subtitleFiles);
 
-        var videoEpisodeKeys = BuildEpisodeKeyGroups(videos);
+        var mediaSourceEpisodeKeys = BuildEpisodeKeyGroups(mediaFiles);
 
-        foreach (var video in videos)
+        foreach (var media in mediaFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var episodeKey = GetEpisodeKey(video);
+            var episodeKey = GetEpisodeKey(media);
             if (episodeKey == null)
             {
-                plans.Add(new EpisodePlan(video, null, "", null, false, false, null, "none", null,
-                    "Video filename must contain exactly one unambiguous SxxEyy episode key; this file was not matched."));
+                plans.Add(new EpisodePlan(media, null, "", null, false, false, null, "none", null,
+                    "Media source filename must contain exactly one unambiguous SxxEyy episode key; this file was not matched."));
                 continue;
             }
-            if (videoEpisodeKeys.TryGetValue(episodeKey, out var sameEpisodeVideos) && sameEpisodeVideos.Count != 1)
+            if (mediaSourceEpisodeKeys.TryGetValue(episodeKey, out var sameEpisodeMedia) && sameEpisodeMedia.Count != 1)
             {
-                plans.Add(new EpisodePlan(video, null, "", null, false, false, null, "none", null,
-                    $"Multiple video files share episode key {episodeKey}; refusing one-to-one subtitle matching: {string.Join("; ", sameEpisodeVideos.Select(Path.GetFileName))}"));
+                plans.Add(new EpisodePlan(media, null, "", null, false, false, null, "none", null,
+                    $"Multiple media files share episode key {episodeKey}; refusing one-to-one subtitle matching: {string.Join("; ", sameEpisodeMedia.Select(Path.GetFileName))}"));
                 continue;
             }
 
-            var match = FindEnglishSidecar(video, subtitleIndex);
+            var match = FindEnglishSidecar(media, subtitleIndex);
             if (match.Path == null)
             {
-                plans.Add(new EpisodePlan(video, null, match.Reason, match.LanguageTag, match.IsForced, match.IsSdh,
+                plans.Add(new EpisodePlan(media, null, match.Reason, match.LanguageTag, match.IsForced, match.IsSdh,
                     null, "none", null, match.Reason));
                 continue;
             }
 
             try
             {
-                var media = await ProbeAudioStreamsAsync(ffprobe, video, cancellationToken);
-                var decision = SelectAudioStream(media.AudioTracks, config.AudioStreamIndex);
-                var audioOffset = CalculateAudioOffset(decision.Track?.StartTimeSeconds,
-                    media.VideoStartTimeSeconds);
+                var mediaProbe = await ProbeAudioStreamsAsync(ffprobe, media, cancellationToken);
+                var decision = SelectAudioStream(mediaProbe.AudioTracks, config.AudioStreamIndex);
+                var audioOffset = ResolveAudioOffset(media, decision.Track?.StartTimeSeconds,
+                    mediaProbe.VideoStartTimeSeconds);
                 var warning = decision.Warning;
                 var blockedReason = decision.Error;
-                if (decision.Track != null && audioOffset == null)
+                if (decision.Track != null && audioOffset == null && !IsMp3AudioSource(media))
                     warning = JoinWarnings(warning, "FFprobe could not determine both the video and selected audio start times. A 0 ms offset will be assumed; verify this file carefully.");
                 if (audioOffset is { } detectedOffset && Math.Abs(detectedOffset) > 3600)
-                    blockedReason = $"Audio/video start offset is unusually large ({detectedOffset:0.###} seconds). Refusing to apply it automatically.";
-                plans.Add(new EpisodePlan(video, match.Path, match.Reason, match.LanguageTag, match.IsForced,
+                    blockedReason = $"Audio/media start offset is unusually large ({detectedOffset:0.###} seconds). Refusing to apply it automatically.";
+                plans.Add(new EpisodePlan(media, match.Path, match.Reason, match.LanguageTag, match.IsForced,
                     match.IsSdh, decision.Track, decision.Method, warning, blockedReason)
                 {
                     AudioOffsetSeconds = audioOffset,
@@ -548,7 +552,7 @@ internal static class Program
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                plans.Add(new EpisodePlan(video, match.Path, match.Reason, match.LanguageTag, match.IsForced,
+                plans.Add(new EpisodePlan(media, match.Path, match.Reason, match.LanguageTag, match.IsForced,
                     match.IsSdh, null, "probe-error", null, "Could not inspect audio streams: " + ex.Message));
             }
         }
@@ -568,7 +572,7 @@ internal static class Program
 
         if (plan.Count == 0)
         {
-            Console.WriteLine("No supported video files found.");
+            Console.WriteLine("No supported video or MP3 audio files found.");
             Console.WriteLine("PLAN_MATCHED=0");
             Console.WriteLine("PLAN_WARNINGS=0");
             Console.WriteLine("PLAN_NO_SUBTITLE_MATCH=0");
@@ -581,12 +585,15 @@ internal static class Program
             if (item.CanProcess)
             {
                 var audio = item.Audio!;
-                Console.WriteLine($"[MATCH] {Path.GetFileName(item.Video)}");
+                Console.WriteLine($"[MATCH] {Path.GetFileName(item.Media)} ({item.MediaType})");
                 Console.WriteLine($"        Subtitle: {Path.GetFileName(item.Subtitle!)} ({item.MatchReason})");
                 Console.WriteLine($"        Audio: stream #{audio.Index}, language={audio.Language ?? "unknown"}, title={audio.Title ?? "untitled"}, selection={item.AudioSelection}");
-                Console.WriteLine(item.AudioOffsetSeconds is { } offset
-                    ? $"        Audio/video start offset: {offset * 1000.0:+0.0;-0.0;0.0} ms"
-                    : "        Audio/video start offset: unknown (0 ms fallback; verify this episode)");
+                if (item.MediaType == "mp3")
+                    Console.WriteLine("        Timeline: MP3 audio starts at 00:00.000; no video offset is applied.");
+                else
+                    Console.WriteLine(item.AudioOffsetSeconds is { } offset
+                        ? $"        Audio/video start offset: {offset * 1000.0:+0.0;-0.0;0.0} ms"
+                        : "        Audio/video start offset: unknown (0 ms fallback; verify this episode)");
                 if (item.AudioWarning != null) Console.WriteLine("        AUDIO WARNING: " + item.AudioWarning);
                 if (item.MatchReason.Contains("not verified", StringComparison.OrdinalIgnoreCase))
                     Console.WriteLine("        SUBTITLE WARNING: language suffix is missing; verify that the sidecar text is English.");
@@ -595,13 +602,13 @@ internal static class Program
             }
             else if (IsBlockedPlanItem(item))
             {
-                Console.WriteLine($"[BLOCKED] {Path.GetFileName(item.Video)}");
+                Console.WriteLine($"[BLOCKED] {Path.GetFileName(item.Media)}");
                 if (item.Subtitle != null) Console.WriteLine($"          Subtitle: {Path.GetFileName(item.Subtitle)}");
                 Console.WriteLine("          Reason: " + item.BlockedReason);
             }
             else
             {
-                Console.WriteLine($"[SKIP] {Path.GetFileName(item.Video)}: {item.BlockedReason ?? item.MatchReason}");
+                Console.WriteLine($"[SKIP] {Path.GetFileName(item.Media)}: {item.BlockedReason ?? item.MatchReason}");
             }
         }
 
@@ -612,7 +619,7 @@ internal static class Program
             (item.AudioWarning != null || item.SubtitleForced || item.SubtitleSdh ||
              item.MatchReason.Contains("not verified", StringComparison.OrdinalIgnoreCase)));
         Console.WriteLine();
-        Console.WriteLine($"Videos: {plan.Count}; processable: {matched}; blocked: {blocked}; no subtitle match: {skipped}; warnings: {warnings}");
+        Console.WriteLine($"Media sources: {plan.Count}; processable: {matched}; blocked: {blocked}; no subtitle match: {skipped}; warnings: {warnings}");
         var canRetryWithSeparateSubtitleRoot = plan.Count(CanRetryWithSeparateSubtitleRoot);
         Console.WriteLine($"PLAN_MATCHED={matched}");
         Console.WriteLine($"PLAN_WARNINGS={warnings}");
@@ -621,7 +628,7 @@ internal static class Program
     }
 
     private static bool CanRetryWithSeparateSubtitleRoot(EpisodePlan item) =>
-        item.Subtitle == null && GetEpisodeKey(item.Video) != null &&
+        item.Subtitle == null && GetEpisodeKey(item.Media) != null &&
         (item.BlockedReason ?? string.Empty).StartsWith(
             "No matching external SRT/ASS/SSA sidecar was found", StringComparison.OrdinalIgnoreCase);
 
@@ -630,33 +637,33 @@ internal static class Program
         !item.BlockedReason.StartsWith("No matching external", StringComparison.OrdinalIgnoreCase);
 
     private static EpisodeReport CreatePlanSkipReport(EpisodePlan item, int advance) =>
-        CreateSkipReport(item.Video, item.Subtitle, "blocked", item.BlockedReason ?? item.MatchReason,
+        CreateSkipReport(item.Media, item.Subtitle, "blocked", item.BlockedReason ?? item.MatchReason,
             item.Audio, item.AudioSelection, item.AudioWarning, advance, item.AudioOffsetSeconds);
 
-    private static EpisodeReport CreateSkipReport(string video, string? subtitle, string status, string message,
+    private static EpisodeReport CreateSkipReport(string media, string? subtitle, string status, string message,
         AudioTrack? audio, string? audioSelection, string? audioWarning, int advance, double? audioOffsetSeconds = null) =>
-        new(video, subtitle, null, status, message, 0, 0, 0, 0, audio?.Index, audio?.Language,
+        new(media, subtitle, null, status, message, 0, 0, 0, 0, audio?.Index, audio?.Language,
             audio?.Title, audioSelection, audioWarning, 0, 0, null, null, null, advance,
             false, 0, 0, 0, null, null, null)
         {
-            AudioOffsetMilliseconds = audioOffsetSeconds is { } offset ? Math.Round(offset * 1000.0, 3) : null,
+            AudioOffsetFromMediaTimelineMilliseconds = audioOffsetSeconds is { } offset ? Math.Round(offset * 1000.0, 3) : null,
         };
 
     private static EpisodeReport CreateErrorReport(EpisodePlan episode, Exception exception, int advance) =>
-        new(episode.Video, episode.Subtitle, null, "error", exception.Message, 0, 0, 0, 0,
+        new(episode.Media, episode.Subtitle, null, "error", exception.Message, 0, 0, 0, 0,
             episode.Audio?.Index, episode.Audio?.Language, episode.Audio?.Title, episode.AudioSelection,
             episode.AudioWarning, 0, 0, null, null, null, advance, false, 0, 0, 0, null, null, null)
         {
-            AudioOffsetMilliseconds = episode.AudioOffsetSeconds is { } offset ? Math.Round(offset * 1000.0, 3) : null,
+            AudioOffsetFromMediaTimelineMilliseconds = episode.AudioOffsetSeconds is { } offset ? Math.Round(offset * 1000.0, 3) : null,
         };
 
     private static async Task<EpisodeReport> ProcessEpisodeAsync(Config config, string ffmpeg, string ffprobe,
         string outputRoot, string cacheRoot, EpisodePlan episode, CancellationToken cancellationToken)
     {
-        var video = episode.Video;
+        var media = episode.Media;
         var subtitlePath = episode.Subtitle ?? throw new InvalidOperationException("Missing subtitle path.");
         var audioTrack = episode.Audio ?? throw new InvalidOperationException("Missing selected audio stream.");
-        var relativeDirectory = Path.GetRelativePath(config.Root, Path.GetDirectoryName(video)!);
+        var relativeDirectory = Path.GetRelativePath(config.Root, Path.GetDirectoryName(media)!);
         var destinationDirectory = relativeDirectory == "." ? outputRoot : Path.Combine(outputRoot, relativeDirectory);
         Directory.CreateDirectory(destinationDirectory);
         var subtitleExtension = Path.GetExtension(subtitlePath);
@@ -672,7 +679,7 @@ internal static class Program
             var message = outputExists && reportExists && reviewHtmlExists
                 ? "Generated subtitle, JSON report and HTML review already exist. Use --overwrite to back them up and replace them."
                 : "An incomplete generated-output set exists (subtitle, JSON report or HTML review is missing). Use --overwrite to back up existing file(s) and rebuild the set.";
-            return CreateSkipReport(video, subtitlePath, "skipped", message,
+            return CreateSkipReport(media, subtitlePath, "skipped", message,
                 audioTrack, episode.AudioSelection, episode.AudioWarning, config.AdvanceMilliseconds, episode.AudioOffsetSeconds);
         }
 
@@ -691,13 +698,13 @@ internal static class Program
                 throw new InvalidDataException($"Subtitle cues are not sorted by start time at cue {i + 1}. Sort the subtitle first; the upstream retimer expects chronological input.");
         }
 
-        var cacheKey = BuildParakeetCacheKey(video, audioTrack.Index, episode.AudioOffsetSeconds, config);
+        var cacheKey = BuildParakeetCacheKey(media, audioTrack.Index, episode.AudioOffsetSeconds, config);
         var cacheFile = Path.Combine(cacheRoot, cacheKey + ".srt");
         var work = Path.Combine(Path.GetTempPath(), "subtitle-sync-center-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
         var logDirectory = Path.Combine(outputRoot, "Logs");
         Directory.CreateDirectory(logDirectory);
-        var logPath = Path.Combine(logDirectory, SafeFileName(Path.GetFileNameWithoutExtension(video)) + "-" + cacheKey[..10] + ".log");
+        var logPath = Path.Combine(logDirectory, SafeFileName(Path.GetFileNameWithoutExtension(media)) + "-" + cacheKey[..10] + ".log");
         using var logWriter = new StreamWriter(logPath, append: true, new UTF8Encoding(false)) { AutoFlush = true };
         var logLock = new object();
         void Log(string message)
@@ -713,19 +720,21 @@ internal static class Program
         var totalTimer = Stopwatch.StartNew();
         try
         {
-            Log("Loading subtitle and probing selected audio track...");
+            Log("Loading subtitle and probing selected audio source...");
             Log($"Audio stream #{audioTrack.Index}: language={audioTrack.Language ?? "unknown"}, title={audioTrack.Title ?? "untitled"}, selection={episode.AudioSelection}");
             if (episode.AudioWarning != null) Log("AUDIO WARNING: " + episode.AudioWarning);
-            if (episode.AudioOffsetSeconds is { } knownOffset)
+            if (IsMp3AudioSource(media))
+                Log("MP3 audio-only source: decoded audio timeline begins at 0 ms; no video offset compensation is applied.");
+            else if (episode.AudioOffsetSeconds is { } knownOffset)
                 Log($"Audio/video start offset: {knownOffset * 1000.0:+0.0;-0.0;0.0} ms (audio relative to first video stream).");
             else
-                Log("AUDIO TIMELINE WARNING: stream start offset is unknown; assuming 0 ms.");
+                Log("AUDIO TIMELINE WARNING: video/audio stream start offset is unknown; assuming 0 ms.");
 
             var wave = Path.Combine(work, "audio-16k-mono.wav");
-            Log("Extracting 16 kHz mono audio on the video-relative timeline...");
+            Log("Extracting 16 kHz mono audio on the selected source timeline...");
             var extractionArgs = new List<string>
             {
-                "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", video,
+                "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", media,
                 "-map", "0:" + audioTrack.Index.ToString(CultureInfo.InvariantCulture),
                 "-vn", "-ac", "1", "-ar", "16000",
             };
@@ -962,12 +971,13 @@ internal static class Program
 
             var reportData = new
             {
-                schemaVersion = 5,
+                schemaVersion = 6,
                 application = $"Subtitle Sync Center v{Version}",
                 engine = $"Subtitle Edit {UpstreamVersion} GUI timing classes",
                 generatedAtUtc = DateTimeOffset.UtcNow,
-                video,
-                videoFingerprint = GetFileFingerprint(video),
+                media,
+                mediaType = GetMediaSourceType(media),
+                mediaFingerprint = GetFileFingerprint(media),
                 subtitle = subtitlePath,
                 subtitleFingerprint = GetFileFingerprint(subtitlePath),
                 output,
@@ -980,7 +990,7 @@ internal static class Program
                     title = audioTrack.Title,
                     codec = audioTrack.Codec,
                     channels = audioTrack.Channels,
-                    audioRelativeToVideoStartMilliseconds = episode.AudioOffsetSeconds is { } offsetSeconds
+                    audioOffsetFromMediaTimelineMilliseconds = episode.AudioOffsetSeconds is { } offsetSeconds
                         ? Math.Round(offsetSeconds * 1000.0, 3) : (double?)null,
                     selectedBy = episode.AudioSelection,
                     warning = episode.AudioWarning,
@@ -1084,12 +1094,12 @@ internal static class Program
             };
             // Alignment is complete and the subtitle has been written. Finish both report files
             // even if Ctrl+C arrived during the final file-write window, avoiding a lone output.
-            await WriteReviewHtmlAtomicAsync(reviewHtmlPath, video, reportData, CancellationToken.None);
+            await WriteReviewHtmlAtomicAsync(reviewHtmlPath, media, reportData, CancellationToken.None);
             await WriteJsonAtomicAsync(reportPath, reportData, CancellationToken.None);
 
             totalTimer.Stop();
             Log($"Finished in {totalTimer.Elapsed.TotalSeconds:0.0}s. Changed={changed}, review={review}, failed={failed}.");
-            return new EpisodeReport(video, subtitlePath, output, review > 0 ? "completed_with_review" : "completed", null,
+            return new EpisodeReport(media, subtitlePath, output, review > 0 ? "completed_with_review" : "completed", null,
                 subtitle.Paragraphs.Count, changed, review, failed, audioTrack.Index, audioTrack.Language,
                 audioTrack.Title, episode.AudioSelection, episode.AudioWarning, speech.Words.Count,
                 roughSyncMeasurement?.AnchorLines ?? 0,
@@ -1100,7 +1110,7 @@ internal static class Program
                 Math.Round(alignmentTimer.Elapsed.TotalSeconds, 2), Math.Round(totalTimer.Elapsed.TotalSeconds, 2),
                 reportPath, reviewHtmlPath, logPath)
             {
-                AudioOffsetMilliseconds = episode.AudioOffsetSeconds is { } offset ? Math.Round(offset * 1000.0, 3) : null,
+                AudioOffsetFromMediaTimelineMilliseconds = episode.AudioOffsetSeconds is { } offset ? Math.Round(offset * 1000.0, 3) : null,
                 RoughSyncMeasured = roughSyncMeasurement != null,
                 RoughSyncApplied = roughSyncApplied,
                 RoughSyncDecision = roughSyncDecision,
@@ -1208,19 +1218,19 @@ internal static class Program
         return words;
     }
 
-    private static SubtitleMatch FindEnglishSidecar(string video)
+    private static SubtitleMatch FindEnglishSidecar(string media)
     {
-        var folder = Path.GetDirectoryName(Path.GetFullPath(video)) ?? Environment.CurrentDirectory;
+        var folder = Path.GetDirectoryName(Path.GetFullPath(media)) ?? Environment.CurrentDirectory;
         var files = EnumerateFilesSafely(folder)
             .Where(path => SubtitleExtensions.Contains(Path.GetExtension(path)));
-        return FindEnglishSidecar(video, BuildEpisodeFileIndex(files));
+        return FindEnglishSidecar(media, BuildEpisodeFileIndex(files));
     }
 
-    private static SubtitleMatch FindEnglishSidecar(string video, EpisodeFileIndex subtitleIndex)
+    private static SubtitleMatch FindEnglishSidecar(string media, EpisodeFileIndex subtitleIndex)
     {
-        var episodeKey = GetEpisodeKey(video);
+        var episodeKey = GetEpisodeKey(media);
         if (episodeKey == null)
-            return new SubtitleMatch(null, "Video filename does not contain exactly one unambiguous SxxEyy episode key.", null, false, false);
+            return new SubtitleMatch(null, "media filename does not contain exactly one unambiguous SxxEyy episode key.", null, false, false);
         if (!subtitleIndex.ByEpisode.TryGetValue(episodeKey, out var matchedPaths) || matchedPaths.Count == 0)
             return new SubtitleMatch(null,
                 $"No matching external SRT/ASS/SSA sidecar was found for episode key {episodeKey}. Embedded tracks are not included in this release.",
@@ -1476,14 +1486,14 @@ internal static class Program
             languageTag, isForced, isSdh);
     }
 
-    private static async Task<MediaProbe> ProbeAudioStreamsAsync(string ffprobe, string video, CancellationToken cancellationToken)
+    private static async Task<MediaProbe> ProbeAudioStreamsAsync(string ffprobe, string media, CancellationToken cancellationToken)
     {
-        // Probe all streams in one pass. Audio PTS can start later or earlier than video PTS;
+        // Probe all streams in one pass. Audio PTS can start later or earlier than media PTS;
         // ffmpeg's ordinary WAV extraction resets the audio stream to zero, which would silently
         // shift every Parakeet/Canary timestamp. We retain the relative stream start offset.
         var json = await RunCaptureAsync(ffprobe, new[] { "-v", "error", "-show_entries",
             "stream=index,codec_type,codec_name,channels,start_time:stream_tags=language,title:stream_disposition=default,attached_pic",
-            "-of", "json", video }, cancellationToken);
+            "-of", "json", media }, cancellationToken);
         using var document = JsonDocument.Parse(json);
         if (!document.RootElement.TryGetProperty("streams", out var streamArray))
             throw new InvalidDataException("ffprobe returned no stream list.");
@@ -1504,7 +1514,7 @@ internal static class Program
             var isDefault = disposition.ValueKind == JsonValueKind.Object &&
                 disposition.TryGetProperty("default", out var defaultElement) && defaultElement.GetInt32() == 1;
 
-            if (string.Equals(codecType, "video", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(codecType, "media", StringComparison.OrdinalIgnoreCase))
             {
                 var isAttachedPicture = disposition.ValueKind == JsonValueKind.Object &&
                     disposition.TryGetProperty("attached_pic", out var attachedElement) && attachedElement.GetInt32() == 1;
@@ -1523,7 +1533,7 @@ internal static class Program
             tracks.Add(new AudioTrack(index, language, title, codec, channels, isDefault, startTime));
         }
 
-        if (tracks.Count == 0) throw new InvalidDataException("Video contains no audio stream.");
+        if (tracks.Count == 0) throw new InvalidDataException("Media source contains no audio stream.");
         var primaryVideo = videoCandidates.OrderByDescending(candidate => candidate.IsDefault)
             .ThenBy(candidate => candidate.Index).FirstOrDefault();
         double? videoStartTime = videoCandidates.Count == 0 ? null : primaryVideo.StartTime;
@@ -1537,6 +1547,18 @@ internal static class Program
             return null;
         return audioStart - videoStart;
     }
+
+    private static double? ResolveAudioOffset(string mediaPath, double? audioStartSeconds, double? videoStartSeconds) =>
+        IsMp3AudioSource(mediaPath) ? 0.0 : CalculateAudioOffset(audioStartSeconds, videoStartSeconds);
+
+    private static bool IsMp3AudioSource(string path) =>
+        string.Equals(Path.GetExtension(path), ".mp3", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSupportedMediaSource(string path) =>
+        MediaSourceExtensions.Contains(Path.GetExtension(path));
+
+    private static string GetMediaSourceType(string path) =>
+        IsMp3AudioSource(path) ? "mp3" : "video";
 
     private static bool TryReadFiniteNumber(JsonElement element, out double value)
     {
@@ -1749,16 +1771,16 @@ internal static class Program
             return null;
         var offset = offsetSeconds.Value;
         if (Math.Abs(offset) > 3600)
-            throw new InvalidDataException($"Audio/video stream start offset is unusually large ({offset:0.###} seconds). Refusing to apply it automatically.");
+            throw new InvalidDataException($"Audio/media stream start offset is unusually large ({offset:0.###} seconds). Refusing to apply it automatically.");
         if (offset > 0)
         {
-            // adelay uses milliseconds by default. The WAV now begins at the video timeline zero.
+            // adelay uses milliseconds by default. The WAV now begins at the media timeline zero.
             var delayMilliseconds = (long)Math.Round(offset * 1000.0, MidpointRounding.AwayFromZero);
             return delayMilliseconds <= 0 ? null : $"adelay={delayMilliseconds}:all=1";
         }
 
         // An audio stream that starts before the picture must lose that leading interval so its
-        // remaining samples are timed from the first video frame. asetpts re-bases the trimmed WAV.
+        // remaining samples are timed from the first media frame. asetpts re-bases the trimmed WAV.
         return $"atrim=start={Math.Abs(offset).ToString("0.######", CultureInfo.InvariantCulture)},asetpts=PTS-STARTPTS";
     }
 
@@ -1771,7 +1793,7 @@ internal static class Program
         {
             var explicitTrack = tracks.FirstOrDefault(track => track.Index == overrideIndex.Value);
             return explicitTrack == null
-                ? new AudioDecision(null, "explicit-override", null, $"Audio stream index {overrideIndex.Value} does not exist in this video.")
+                ? new AudioDecision(null, "explicit-override", null, $"Audio stream index {overrideIndex.Value} does not exist in this media.")
                 : new AudioDecision(explicitTrack, "explicit-override", "Audio stream was explicitly selected by command line; verify that it contains English speech.", null);
         }
 
@@ -1849,12 +1871,13 @@ internal static class Program
         return UnknownLanguageTags.Contains(primary);
     }
 
-    private static string BuildParakeetCacheKey(string video, int audioStreamIndex, double? audioOffsetSeconds, Config config)
+    private static string BuildParakeetCacheKey(string media, int audioStreamIndex, double? audioOffsetSeconds, Config config)
     {
         var input = string.Join("\n", new[]
         {
-            "cache-schema-3-video-relative-audio",
-            GetFileFingerprint(video),
+            "cache-schema-4-media-source-timeline",
+            GetMediaSourceType(media),
+            GetFileFingerprint(media),
             audioStreamIndex.ToString(CultureInfo.InvariantCulture),
             audioOffsetSeconds?.ToString("0.000000", CultureInfo.InvariantCulture) ?? "unknown-audio-offset",
             config.Language,
@@ -1940,13 +1963,14 @@ internal static class Program
         }
     }
 
-    private static async Task WriteReviewHtmlAtomicAsync<T>(string path, string video, T reportData,
+    private static async Task WriteReviewHtmlAtomicAsync<T>(string path, string media, T reportData,
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Serialize(new
         {
-            episode = Path.GetFileName(video),
-            sourceVideo = video,
+            episode = Path.GetFileName(media),
+            mediaType = GetMediaSourceType(media),
+            sourceMedia = media,
             report = reportData,
         }, JsonOptions);
         var encodedPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(payload));
@@ -2035,7 +2059,7 @@ internal static class Program
               box.append(strong, span); byId("summary").append(box);
             };
             byId("title").textContent = payload.episode;
-            byId("source").textContent = "Source: " + payload.sourceVideo;
+            byId("source").textContent = "Source media (" + payload.mediaType + "): " + payload.sourceMedia;
             const flagged = cues.filter(c => (c.reviewReasons || []).length > 0).length;
             addMetric("Total cues", cues.length);
             addMetric("Changed cues", data.changedLines ?? 0);
@@ -2138,7 +2162,7 @@ internal static class Program
         var path = Path.Combine(outputRoot, "batch-report.json");
         var data = new
         {
-            schemaVersion = 5,
+            schemaVersion = 6,
             application = $"Subtitle Sync Center v{Version}",
             basedOn = $"Subtitle Edit {UpstreamVersion} Improve Time Codes GUI algorithms",
             generatedAtUtc = DateTimeOffset.UtcNow,
@@ -2160,7 +2184,8 @@ internal static class Program
                 overwrite = config.Overwrite,
                 cacheEnabled = !config.NoCache,
                 subtitleRoot = config.SubtitleRoot ?? config.Root,
-                subtitleMatching = "unique SxxEyy episode-key matching; full basenames may differ",
+                mediaSources = "Video containers plus standalone MP3 files; each source must have one unique SxxEyy key. Cross-type duplicate episode sources are blocked.",
+            subtitleMatching = "unique SxxEyy episode-key matching; full basenames may differ",
             },
             note = "Original media/subtitles are read-only. Existing generated outputs are skipped unless --overwrite is used; overwritten outputs are backed up. Only Parakeet word-level SRT transcripts are cached.",
             episodes = reports,
@@ -2357,9 +2382,9 @@ internal static class Program
             ("Common subtitle subfolders are searched", TestCommonSubtitleFolder),
             ("Episode key is extracted from a full release filename", TestEpisodeKeyFromReleaseFilename),
             ("Episode key normalizes season and episode numbers", TestEpisodeKeyNormalization),
-            ("Duplicate video episode keys are detected", TestDuplicateVideoEpisodeKeys),
+            ("Duplicate media episode keys are detected", TestDuplicateVideoEpisodeKeys),
             ("Multiple or malformed episode identifiers are rejected", TestAmbiguousEpisodeKeyRejected),
-            ("Different video and subtitle basenames match by episode key", TestDifferentBasenamesMatchByEpisodeKey),
+            ("Different media and subtitle basenames match by episode key", TestDifferentBasenamesMatchByEpisodeKey),
             ("Subtitle language suffix after spaces or underscores is recognized", TestEpisodeKeyLanguageSuffixSeparators),
             ("Episode-title words that resemble language codes do not override a trailing English tag", TestTitleWordsDoNotOverrideTrailingEnglishTag),
             ("Non-English sidecar does not block a unique English episode match", TestEnglishChosenAmongEpisodeCandidates),
@@ -2377,11 +2402,15 @@ internal static class Program
             ("Undetermined audio language is explicitly warned", TestUndeterminedAudioLanguage),
             ("Ambiguous unlabelled audio tracks are blocked", TestAmbiguousAudioSelection),
             ("Known non-English-only track is blocked", TestNonEnglishOnlyAudioSelection),
+            ("Video containers and MP3 are supported media source types", TestMediaSourceClassification),
+            ("MP3 uses its own decoded audio timeline from zero", TestMp3AudioTimelineStartsAtZero),
+            ("MP3 media files pair with English sidecar subtitles by episode key", TestMp3PairsWithEnglishSidecar),
+            ("Video and MP3 sources with the same episode key are blocked as duplicates", TestCrossTypeDuplicateMediaEpisodeKeys),
             ("Audio/video offset uses the selected audio start minus video start", TestAudioOffsetCalculation),
             ("FFprobe numeric and string start-time fields are parsed", TestFiniteNumberParsing),
-            ("Missing audio/video start time remains unknown", TestUnknownAudioOffset),
+            ("Missing audio/media start time remains unknown", TestUnknownAudioOffset),
             ("Positive audio start offset is preserved with silence", TestPositiveAudioOffsetFilter),
-            ("Negative audio start offset is trimmed to video zero", TestNegativeAudioOffsetFilter),
+            ("Negative audio start offset is trimmed to media zero", TestNegativeAudioOffsetFilter),
             ("Zero or unknown audio offset needs no filter", TestNoAudioOffsetFilter),
             ("Extreme audio offsets are refused", TestExtremeAudioOffsetRefused),
             ("Subtitle Edit frame-mode snapping is preserved", TestFrameSnapping),
@@ -2481,12 +2510,12 @@ internal static class Program
             var subtitleFolder = Path.Combine(folder, "English");
             Directory.CreateDirectory(videoFolder);
             Directory.CreateDirectory(subtitleFolder);
-            var video = Path.Combine(videoFolder, "Community.S01E15.1080p.BluRay.x265-GROUP.mp4");
+            var media = Path.Combine(videoFolder, "Community.S01E15.1080p.BluRay.x265-GROUP.mp4");
             var subtitle = Path.Combine(subtitleFolder, "Community.S01E15.en.srt");
-            File.WriteAllBytes(video, Array.Empty<byte>());
+            File.WriteAllBytes(media, Array.Empty<byte>());
             File.WriteAllText(subtitle, "1\n00:00:01,000 --> 00:00:02,000\nHello\n", Encoding.UTF8);
             var index = BuildEpisodeFileIndex(new[] { subtitle });
-            var match = FindEnglishSidecar(video, index);
+            var match = FindEnglishSidecar(media, index);
             if (match.Path != subtitle || !match.Reason.Contains("S01E15", StringComparison.Ordinal))
                 throw new InvalidOperationException("Different basenames with the same episode key did not match.");
         });
@@ -2520,11 +2549,11 @@ internal static class Program
 
         WithTemporaryDirectory(folder =>
         {
-            var video = Path.Combine(folder, basename + ".mkv");
+            var media = Path.Combine(folder, basename + ".mkv");
             var subtitle = Path.Combine(folder, basename + ".en.srt");
-            File.WriteAllBytes(video, Array.Empty<byte>());
+            File.WriteAllBytes(media, Array.Empty<byte>());
             CreateSidecars(folder, Path.GetFileName(subtitle));
-            var match = FindEnglishSidecar(video);
+            var match = FindEnglishSidecar(media);
             if (match.Path != subtitle || match.LanguageTag != "en")
                 throw new InvalidOperationException("The exact 30 Rock S05E02 English sidecar was not selected.");
         });
@@ -2724,6 +2753,50 @@ internal static class Program
             if (decision.Track != null || decision.Error == null)
                 throw new InvalidOperationException($"A known non-English-only track ({tag}) must be blocked.");
         }
+    }
+
+    private static void TestMediaSourceClassification()
+    {
+        if (!IsSupportedMediaSource("Show.S01E01.mkv") ||
+            !IsSupportedMediaSource("Show.S01E01.MP3") ||
+            IsSupportedMediaSource("Show.S01E01.m4a") ||
+            GetMediaSourceType("Show.S01E01.MP3") != "mp3" ||
+            GetMediaSourceType("Show.S01E01.mkv") != "video")
+            throw new InvalidOperationException("Supported video/MP3 source classification is incorrect.");
+    }
+
+    private static void TestMp3AudioTimelineStartsAtZero()
+    {
+        if (ResolveAudioOffset("Show.S01E01.mp3", null, null) != 0.0 ||
+            ResolveAudioOffset("Show.S01E01.mp3", 0.125, null) != 0.0 ||
+            ResolveAudioOffset("Show.S01E01.mkv", 1.5, 0.0) != 1.5 ||
+            ResolveAudioOffset("Show.S01E01.mkv", null, 0.0) != null)
+            throw new InvalidOperationException("MP3 must use its own zero-based timeline while video sources preserve A/V start offsets.");
+    }
+
+    private static void TestMp3PairsWithEnglishSidecar()
+    {
+        WithTemporaryDirectory(folder =>
+        {
+            var media = Path.Combine(folder, "Show.S01E01.mp3");
+            var subtitle = Path.Combine(folder, "Show.S01E01.en.srt");
+            File.WriteAllBytes(media, Array.Empty<byte>());
+            File.WriteAllText(subtitle, "1\n00:00:01,000 --> 00:00:02,000\nHello\n", Encoding.UTF8);
+            var match = FindEnglishSidecar(media, BuildEpisodeFileIndex(new[] { subtitle }));
+            if (match.Path != subtitle || match.LanguageTag != "en")
+                throw new InvalidOperationException("An MP3 audio-only source did not match its English sidecar by episode key.");
+        });
+    }
+
+    private static void TestCrossTypeDuplicateMediaEpisodeKeys()
+    {
+        var index = BuildEpisodeKeyGroups(new[]
+        {
+            "Audio/Show.S01E01.mp3",
+            "Video/Show.S01E01.mkv",
+        });
+        if (!index.TryGetValue("S01E01", out var matches) || matches.Count != 2)
+            throw new InvalidOperationException("A video and MP3 source sharing one episode key must be detected as ambiguous.");
     }
 
     private static void TestAudioOffsetCalculation()
@@ -2979,7 +3052,7 @@ internal static class Program
         try
         {
             _ = BuildAudioOffsetFilter(3600.1);
-            throw new InvalidOperationException("An extreme audio/video start offset should be refused.");
+            throw new InvalidOperationException("An extreme audio/media start offset should be refused.");
         }
         catch (InvalidDataException)
         {
