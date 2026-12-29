@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.15 MP3 audio-only timeline synchronization
+
+- Scan standalone `.mp3` files alongside the existing video formats. Pair each source with its external English SRT/ASS/SSA sidecar using the same unique `SxxEyy` episode-key rules; full basenames may differ.
+- Treat the decoded MP3 audio timeline as the source timeline, with `00:00.000` as time zero. No video-start offset, silence padding, or video-relative trim is applied to an audio-only source.
+- Reuse the existing 16 kHz mono extraction and Parakeet → RoughSync → Canary CTC → SubtitleRetimer pipeline. Original MP3 and subtitle sources remain read-only.
+- Block an episode when multiple source files share its episode key, including a video plus an MP3, rather than guessing which timeline to use.
+- Record `media`, `mediaType`, `mediaFingerprint`, and `audioOffsetFromMediaTimelineMilliseconds` in reports; episode and batch JSON schema is version 6.
+- Add four deterministic MP3 regression tests. The packaged self-test gate increases from 55 to 59 tests.
+- Use isolated v0.2.15 build cache/workspace and `~/Applications/SubtitleSyncCenter-v0.2.15/`; v0.2.14 remains available for rollback.
+- **Acceptance boundary:** complete Mac ARM64 Publish, 59/59 packaged tests, one real MP3/SRT synchronization, and a video regression before accepting v0.2.15.
+
 ## v0.2.14 Subtitle Edit 5.5.0 audio-boundary refinement
 
 - Upgrade the pinned upstream timing source from Subtitle Edit v5.4.0 to v5.5.0. Use a new `v0.2.14` source cache, workspace, archive, staging path, and install directory; never reuse or overwrite the v0.2.13 / v5.4.0 source cache or installation.
