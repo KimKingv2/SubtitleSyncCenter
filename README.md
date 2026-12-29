@@ -1,6 +1,19 @@
-# Subtitle Sync Center v0.2.14
+# Subtitle Sync Center v0.2.15
 
-**English-only macOS Apple Silicon batch subtitle alignment** powered by the actual timing classes used by Subtitle Edit 5.5.0.
+**English-only macOS Apple Silicon batch subtitle alignment for video containers and standalone MP3 audio sources** powered by the actual timing classes used by Subtitle Edit 5.5.0.
+
+## v0.2.15 MP3 audio-only timeline synchronization
+
+- Scan standalone `.mp3` files alongside the existing video formats. Pair each source with its external English SRT/ASS/SSA sidecar using the same unique `SxxEyy` episode-key rules; full basenames may differ.
+- Treat the decoded MP3 audio timeline as the source timeline, with `00:00.000` as time zero. No video-start offset, silence padding, or video-relative trim is applied to an audio-only source.
+- Reuse the existing 16 kHz mono extraction and Parakeet → RoughSync → Canary CTC → SubtitleRetimer pipeline. Original MP3 and subtitle sources remain read-only.
+- Block an episode when multiple source files share its episode key, including a video plus an MP3, rather than guessing which timeline to use.
+- Record `media`, `mediaType`, `mediaFingerprint`, and `audioOffsetFromMediaTimelineMilliseconds` in the episode report; batch and episode JSON report schema is version 6. The Parakeet cache key now includes source type and the zero-based media timeline semantics.
+- Add four deterministic MP3 regression tests. The packaged self-test gate increases from 55 to 59 tests.
+- Use isolated v0.2.15 build cache/workspace and `~/Applications/SubtitleSyncCenter-v0.2.15/`; v0.2.14 remains available for rollback.
+- **Acceptance boundary:** source code and FFmpeg decode smoke checks are not a Mac release acceptance. Run the native ARM64 build, 59/59 packaged tests, one real MP3/SRT synchronization, and a video regression before considering v0.2.15 accepted.
+
+
 
 
 ## v0.2.14 Subtitle Edit 5.5.0 audio-boundary refinement
@@ -128,7 +141,7 @@ This is a companion utility, not a replacement implementation of Subtitle Edit's
 
 ## Alignment pipeline
 
-1. FFprobe compares the selected audio stream start time with the primary video stream. FFmpeg then extracts temporary 16 kHz mono PCM, padding or trimming the audio so time zero matches the first video frame.
+1. For video containers, FFprobe compares the selected audio stream start time with the primary video stream; FFmpeg pads or trims the extracted audio so time zero matches the first video frame. For standalone MP3 sources, the decoded audio itself defines the timeline from 00:00.000, with no video-offset compensation.
 2. CrispASR Parakeet produces word-level English timestamps.
 3. Subtitle Edit `RoughSync.Measure/Apply` detects large offset, drift, and edit-version jumps from text anchors.
 4. Subtitle Edit `SubtitleRetimer.RetimeAsync(..., heardWords)` invokes Canary CTC in the upstream small-window strategy.
