@@ -1514,7 +1514,7 @@ internal static class Program
             var isDefault = disposition.ValueKind == JsonValueKind.Object &&
                 disposition.TryGetProperty("default", out var defaultElement) && defaultElement.GetInt32() == 1;
 
-            if (string.Equals(codecType, "media", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(codecType, "video", StringComparison.OrdinalIgnoreCase))
             {
                 var isAttachedPicture = disposition.ValueKind == JsonValueKind.Object &&
                     disposition.TryGetProperty("attached_pic", out var attachedElement) && attachedElement.GetInt32() == 1;
